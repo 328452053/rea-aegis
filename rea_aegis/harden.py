@@ -231,7 +231,7 @@ def verify(root: Path, expected_receipt: str | None = None) -> dict:
         if not isinstance(expected_receipt, str) or not SHA256_HEX.fullmatch(
             expected_receipt
         ):
-            raise ArtifactError("Expected a 64-digit hexadecimal receipt SHA-256")
+            raise ArtifactError("Expected a 64-character hexadecimal receipt SHA-256")
         expected_receipt = expected_receipt.lower()
     if root.is_symlink() or not root.is_dir():
         raise ArtifactError("Verification requires a regular directory")

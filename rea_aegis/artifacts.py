@@ -14,6 +14,9 @@ from pathlib import Path
 from typing import BinaryIO, Iterator
 
 
+ZIP_SUFFIXES = (".zip", ".whl", ".jar", ".apk", ".aab", ".vsix", ".nupkg")
+
+
 class ArtifactError(ValueError):
     pass
 
@@ -165,13 +168,13 @@ def zip_members(path: Path, limits: Limits) -> Iterator[Member]:
             if len(members) != count:
                 raise ArtifactError("ZIP directory count disagrees with end record")
             for index, item in enumerate(members):
-                if item.is_dir():
-                    continue
                 # Ordinals preserve duplicate names instead of overwriting evidence.
                 label = f"zip[{index}]/{item.filename}"
                 mode = item.external_attr >> 16
                 if stat.S_ISLNK(mode):
                     yield Member(label, item.file_size, b"", "symlink")
+                elif item.is_dir() and item.file_size == 0:
+                    yield Member(label, 0, b"", "directory")
                 elif item.flag_bits & 1:
                     yield Member(label, item.file_size, b"", "encrypted")
                 else:
@@ -234,19 +237,22 @@ def asar_members(path: Path, limits: Limits) -> Iterator[Member]:
                 raise ArtifactError(
                     "ASAR entry has conflicting directory/file identities"
                 )
-            count += 1
-            if count > limits.files:
-                raise ArtifactError("ASAR entry limit exceeded")
+            if name:
+                count += 1
             if "files" in node:
                 children = node["files"]
                 if not isinstance(children, dict):
                     raise ArtifactError("ASAR directory is invalid")
-                for child, entry in reversed(list(children.items())):
+                if len(children) > limits.files - count - len(pending):
+                    raise ArtifactError("ASAR entry limit exceeded")
+                for child in reversed(children):
                     if child in ("", ".", "..") or "/" in child or "\\" in child:
                         raise ArtifactError(
                             "ASAR member name is not one path component"
                         )
-                    pending.append((f"{name}/{child}".lstrip("/"), entry))
+                    pending.append((f"{name}/{child}".lstrip("/"), children[child]))
+                if name:
+                    yield Member(name, 0, b"", "directory")
             elif "link" in node or node.get("unpacked") is True:
                 yield Member(name, 0, b"", "symlink" if "link" in node else "external")
             else:
@@ -272,7 +278,7 @@ def asar_members(path: Path, limits: Limits) -> Iterator[Member]:
 def members(path: Path, limits: Limits) -> Iterator[Member]:
     if path.is_dir() and not path.is_symlink():
         yield from directory_members(path, limits)
-    elif path.suffix.lower() == ".zip":
+    elif path.suffix.lower() in ZIP_SUFFIXES:
         yield from zip_members(path, limits)
     elif path.suffix.lower() == ".asar":
         yield from asar_members(path, limits)

@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import struct
@@ -7,6 +8,7 @@ import warnings
 import zipfile
 from dataclasses import replace
 from pathlib import Path
+from urllib.parse import quote_from_bytes
 
 from rea_aegis.artifacts import Limits
 from rea_aegis.audit import audit, exit_status, sarif
@@ -49,6 +51,56 @@ class AuditTests(unittest.TestCase):
         )
         self.assertEqual(exit_status(report, "high"), 1)
 
+    def test_inline_source_maps_report_embedded_sources_without_copying_them(self):
+        path = self.root / "bundle.js"
+        for inline in (
+            b"data:application/json;charset=utf-8;base64,"
+            + base64.b64encode(source_map()),
+            b"data:application/json,"
+            + quote_from_bytes(source_map(), safe="").encode(),
+        ):
+            path.write_bytes(b"console.log(42);\n//# sourceMappingURL=" + inline)
+            report = audit(path)
+            self.assertEqual(exit_status(report, "high"), 1)
+            self.assertNotIn("algorithm", json.dumps(report))
+            self.assertTrue(
+                any(row["rule"] == "embedded-source" for row in report["findings"])
+            )
+        path.write_bytes(b"//# sourceMappingURL=data:application/json;base64,invalid")
+        self.assertEqual(exit_status(audit(path), "high"), 2)
+
+    def test_indexed_source_maps_keep_external_sections_incomplete(self):
+        indexed = json.dumps(
+            {
+                "version": 3,
+                "sections": [
+                    {
+                        "offset": {"line": 0, "column": 0},
+                        "map": json.loads(source_map()),
+                    },
+                    {"offset": {"line": 1, "column": 0}, "url": "external.map"},
+                ],
+            }
+        ).encode()
+        for name, data in (
+            ("bundle.js.map", indexed),
+            (
+                "bundle.js",
+                b"//# sourceMappingURL=data:application/json;base64,"
+                + base64.b64encode(indexed),
+            ),
+        ):
+            with self.subTest(name=name):
+                path = self.root / name
+                path.write_bytes(data)
+                report = audit(path)
+                self.assertEqual(exit_status(report, "high"), 2)
+                findings = {row["rule"]: row for row in report["findings"]}
+                self.assertIn("embedded-source", findings)
+                self.assertIn(
+                    "unread external sections", findings["unexamined"]["message"]
+                )
+
     def test_sensitive_matches_never_enter_json_or_sarif(self):
         secret = "ghp_" + "a" * 36
         (self.root / "config").write_text(secret + "\n-----BEGIN PRIVATE KEY-----\n")
@@ -72,6 +124,21 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(report["coverage"], "partial")
             self.assertNotIn("source-map", [row["rule"] for row in report["findings"]])
 
+    def test_sarif_carries_the_same_inventory_and_severity_summary_as_json(self):
+        (self.root / ".env").write_text("HOST=localhost")
+        (self.root / "more.txt").write_text("other")
+        report = audit(self.root, replace(Limits(), total_bytes=15))
+        props = sarif(report)["runs"][0]["properties"]
+        self.assertEqual(report["coverage"], "partial")
+        self.assertEqual(
+            props["severityCounts"],
+            {"note": 1, "low": 0, "medium": 0, "high": 1, "critical": 0},
+        )
+        self.assertEqual(props["limits"], report["limits"])
+        self.assertEqual(props["members"], 2)
+        self.assertEqual(props["examinedBytes"], 15)
+        self.assertGreater(props["declaredBytes"], props["examinedBytes"])
+
     def test_partial_scan_cannot_pass_ci_even_without_findings(self):
         (self.root / "large").write_bytes(b"a" * 100)
         report = audit(self.root, replace(Limits(), file_bytes=3))
@@ -94,6 +161,31 @@ class AuditTests(unittest.TestCase):
         ]
         self.assertEqual([r["path"] for r in rows], [".env"])
 
+    def test_zip_based_release_packages_use_the_bounded_zip_reader(self):
+        for suffix in (".whl", ".jar", ".apk", ".aab", ".vsix", ".nupkg"):
+            with self.subTest(suffix=suffix):
+                package = self.root / ("release" + suffix)
+                with zipfile.ZipFile(
+                    package, "w", compression=zipfile.ZIP_DEFLATED
+                ) as archive:
+                    archive.writestr("bundle.js.map", source_map())
+                report = audit(package)
+                self.assertEqual(report["coverage"], "complete")
+                self.assertEqual(exit_status(report, "high"), 1)
+                rows = [
+                    row
+                    for row in report["findings"]
+                    if row["rule"] == "embedded-source"
+                ]
+                self.assertEqual(
+                    [row["path"] for row in rows], ["zip[0]/bundle.js.map"]
+                )
+        report = audit(self.root)
+        self.assertEqual(report["coverage"], "partial")
+        self.assertTrue(
+            all(row["rule"] == "nested-archive" for row in report["findings"])
+        )
+
     def test_duplicate_zip_names_keep_both_occurrences(self):
         path = self.root / "app.zip"
         with warnings.catch_warnings():
@@ -110,6 +202,16 @@ class AuditTests(unittest.TestCase):
             )
         )
         self.assertEqual(report["coverage"], "partial")
+
+    def test_zip_explicit_folders_are_reflected_in_inventory_totals(self):
+        path = self.root / "folders.zip"
+        with zipfile.ZipFile(path, "w") as zipped:
+            zipped.mkdir("folder")
+            zipped.writestr("folder/main.txt", "a")
+        report = audit(path, replace(Limits(), files=2))
+        self.assertEqual(report["coverage"], "complete")
+        self.assertEqual(report["members"], 2)
+        self.assertEqual(report["examined_bytes"], 1)
 
     def test_zip_directory_is_admitted_before_library_expansion(self):
         path = self.root / "many.zip"
@@ -184,6 +286,29 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(report["coverage"], "partial")
         self.assertTrue(any(r["rule"] == "embedded-source" for r in report["findings"]))
 
+    def test_asar_entry_budget_checks_children_before_traversal(self):
+        path = self.root / "release.asar"
+        path.write_bytes(
+            asar(
+                {
+                    "files": {
+                        "one": {"offset": "0", "size": 0},
+                        "two": {"offset": "0", "size": 0},
+                    }
+                }
+            )
+        )
+        report = audit(path, replace(Limits(), files=1))
+        self.assertEqual(report["members"], 0)
+        self.assertEqual(report["errors"], ["ASAR entry limit exceeded"])
+        admitted = audit(path, replace(Limits(), files=2))
+        self.assertEqual(admitted["members"], 2)
+        self.assertEqual(admitted["coverage"], "complete")
+        path.write_bytes(
+            asar({"files": {"dir": {"files": {"a": {"offset": "0", "size": 0}}}}})
+        )
+        self.assertEqual(audit(path, replace(Limits(), files=2))["members"], 2)
+
     def test_asar_out_of_bounds_and_unsafe_name_are_rejected(self):
         path = self.root / "app.asar"
         for tree in [
@@ -221,8 +346,19 @@ class AuditTests(unittest.TestCase):
             result["ruleId"]: result["locations"][0]["physicalLocation"]
             for result in results
         }
-        self.assertEqual(locations["private-key"]["region"], {"byteOffset": 3})
+        self.assertEqual(
+            locations["private-key"]["region"], {"byteOffset": 3, "byteLength": 1}
+        )
         self.assertNotIn("region", locations["environment-file"])
+
+    def test_sarif_keeps_byte_positions_of_sensitive_findings(self):
+        path = self.root / "fixture.txt"
+        path.write_bytes(b"prefix\n-----BEGIN PRIVATE KEY-----\n")
+        location = sarif(audit(path))["runs"][0]["results"][0]["locations"][0][
+            "physicalLocation"
+        ]
+        self.assertEqual(location["region"], {"byteOffset": 7, "byteLength": 1})
+        self.assertNotIn("BEGIN PRIVATE KEY", json.dumps(location))
 
     def test_sarif_escapes_artifact_names(self):
         (self.root / "a #.ts").write_text("const n = 1;")
