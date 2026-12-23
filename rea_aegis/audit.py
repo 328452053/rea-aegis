@@ -299,7 +299,11 @@ def sarif(report: dict) -> dict:
                             {
                                 "physicalLocation": {
                                     "artifactLocation": {
-                                        "uri": quote(row["path"], safe="/")
+                                        "uri": quote(
+                                            row["path"],
+                                            safe="/",
+                                            errors="surrogateescape",
+                                        )
                                     },
                                     **(
                                         {

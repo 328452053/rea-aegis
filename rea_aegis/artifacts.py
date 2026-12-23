@@ -246,6 +246,8 @@ def asar_members(path: Path, limits: Limits) -> Iterator[Member]:
                 if len(children) > limits.files - count - len(pending):
                     raise ArtifactError("ASAR entry limit exceeded")
                 for child in reversed(children):
+                    # JSON escapes may decode to lone surrogates, unlike UTF-8 names.
+                    child.encode("utf-8")
                     if child in ("", ".", "..") or "/" in child or "\\" in child:
                         raise ArtifactError(
                             "ASAR member name is not one path component"

@@ -360,6 +360,24 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(location["region"], {"byteOffset": 7, "byteLength": 1})
         self.assertNotIn("BEGIN PRIVATE KEY", json.dumps(location))
 
+    def test_sarif_preserves_undecodable_filesystem_bytes(self):
+        (self.root / "entry.ts").write_bytes(b"")
+        report = audit(self.root)
+        report["findings"][0]["path"] = "dir/\udcff #.ts"
+        result = sarif(report)["runs"][0]["results"][0]
+        location = result["locations"][0]["physicalLocation"]
+        self.assertEqual(location["artifactLocation"]["uri"], "dir/%FF%20%23.ts")
+
+    def test_asar_lone_surrogates_report_incomplete_coverage(self):
+        path = self.root / "app.asar"
+        for name in ("\ud800.ts", "\udcff.ts"):
+            entry = {"offset": "0", "size": 0}
+            path.write_bytes(asar({"files": {name: entry}}))
+            report = audit(path)
+            self.assertEqual(exit_status(report, "high"), 2)
+            run = sarif(report)["runs"][0]
+            self.assertFalse(run["invocations"][0]["executionSuccessful"])
+
     def test_sarif_escapes_artifact_names(self):
         (self.root / "a #.ts").write_text("const n = 1;")
         report = sarif(audit(self.root))
