@@ -206,6 +206,22 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertFalse(json.loads(result.stderr)["ok"])
 
+    def test_verify_rejects_deeply_nested_array_with_structured_error(self):
+        (self.root / ".rea-aegis.json").write_bytes(b"[" * 10_000 + b"]" * 10_000)
+        result = self.cli("verify", self.root)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, "")
+        error = json.loads(result.stderr)
+        self.assertIs(error["ok"], False)
+        # Some Python JSON decoders reach schema validation at this depth.
+        self.assertIn(
+            error["error"],
+            (
+                "Receipt JSON nesting exceeds the parser limit",
+                "Unsupported receipt schema",
+            ),
+        )
+
     def test_operator_key_capability_and_client_cli_workflow(self):
         from rea_aegis.gateway import verify_token
         from rea_aegis.protect import read_key
