@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Detect embedded sources in inline JavaScript and CSS source maps whose data URLs contain literal asterisks.
 - Show zero-based byte offsets in text findings without printing matched values.
 - Reject reserved receipt paths and oversized receipts before copying. Account for the generated receipt in the output entry budget and verify the digest returned by hardening.
 - Validate digest syntax, accept uppercase hexadecimal pins, and report excessive receipt nesting as a verification error.

@@ -7,6 +7,7 @@ import unittest
 import zipfile
 from unittest.mock import patch
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -107,6 +108,32 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn('"release.txt" (byte 3)', result.stdout)
         self.assertNotIn(marker, result.stdout)
+
+    def test_inline_map_keeps_literal_asterisks_in_js_and_css(self):
+        source_map = {
+            "version": 3,
+            "sources": ["original"],
+            "names": [],
+            "mappings": "AAAA",
+            "sourcesContent": ["/* internalMarker */"],
+        }
+        # JavaScript's encodeURIComponent leaves asterisks unescaped.
+        payload = quote(json.dumps(source_map), safe="*")
+        annotation = f"# sourceMappingURL=data:application/json,{payload}"
+        for name, text in (
+            ("app.js", f"//{annotation}\n"),
+            ("app.css", f"/*{annotation}*/"),
+        ):
+            with self.subTest(name=name):
+                path = self.root / name
+                path.write_bytes(text.encode())
+                result = self.cli("audit", path, "--format", "json")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                report = json.loads(result.stdout)
+                self.assertEqual(report["coverage"], "complete")
+                findings = {row["rule"]: row for row in report["findings"]}
+                self.assertEqual(findings["embedded-source"]["byte_offset"], 2)
+                self.assertNotIn("internalMarker", result.stdout)
 
     def test_cli_can_lower_archive_and_entry_limits(self):
         archive = self.root / "release.zip"
