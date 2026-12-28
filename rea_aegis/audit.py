@@ -48,7 +48,10 @@ PRIVATE_KEY = re.compile(
 )
 TOKEN = re.compile(rb"\b(?:AKIA[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9]{36,255})\b")
 REFERENCE = re.compile(rb"[#@][ \t]*sourceMappingURL[ \t]*=")
-INLINE_MAP = re.compile(rb"[#@][ \t]*sourceMappingURL[ \t]*=[ \t]*(data:[^\s*]*)", re.I)
+# A literal '*' can be part of a data URL. Only '*/' ends a CSS comment.
+INLINE_MAP = re.compile(
+    rb"[#@][ \t]*sourceMappingURL[ \t]*=[ \t]*(data:\S*?)(?=\s|\*/|$)", re.I
+)
 
 
 def inline_source_map(url: bytes) -> dict | None:
