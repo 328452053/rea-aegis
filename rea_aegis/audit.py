@@ -260,6 +260,17 @@ def sarif(report: dict) -> dict:
         "low": "note",
         "note": "note",
     }
+    invocation = {
+        "executionSuccessful": report["coverage"] == "complete",
+        "toolExecutionNotifications": [
+            {"level": "error", "message": {"text": message}}
+            for message in report["errors"]
+        ],
+    }
+    # A direct audit() call has no CLI threshold or process exit code.
+    if "exit_code" in report:
+        invocation["exitCode"] = report["exit_code"]
+        invocation["properties"] = {"failOn": report["fail_on"]}
     return {
         "version": "2.1.0",
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
@@ -275,15 +286,7 @@ def sarif(report: dict) -> dict:
                         ],
                     }
                 },
-                "invocations": [
-                    {
-                        "executionSuccessful": report["coverage"] == "complete",
-                        "toolExecutionNotifications": [
-                            {"level": "error", "message": {"text": message}}
-                            for message in report["errors"]
-                        ],
-                    }
-                ],
+                "invocations": [invocation],
                 "properties": {
                     "coverage": report["coverage"],
                     "artifact": report["artifact"],

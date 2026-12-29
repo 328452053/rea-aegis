@@ -165,6 +165,33 @@ class CliTests(unittest.TestCase):
             self.assertEqual(report["coverage"], "partial")
         self.assertEqual(self.cli("audit", archive, "--max-entries", "2").returncode, 0)
 
+    def test_audit_reports_record_threshold_and_exit_code(self):
+        path = self.root / ".env"
+        path.write_bytes(b"HOST=localhost")
+        for options, threshold, code in (
+            ([], "high", 1),
+            (["--fail-on", "critical"], "critical", 0),
+            (["--max-file-bytes", "0"], "high", 2),
+        ):
+            for fmt in ("text", "json", "sarif"):
+                with self.subTest(options=options, fmt=fmt):
+                    result = self.cli("audit", path, "--format", fmt, *options)
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    if fmt == "text":
+                        self.assertIn(f"fail_on={threshold}", result.stdout)
+                        self.assertIn(f"exit_code={code}", result.stdout)
+                    elif fmt == "json":
+                        report = json.loads(result.stdout)
+                        self.assertEqual(report["fail_on"], threshold)
+                        self.assertEqual(report["exit_code"], code)
+                        self.assertEqual(report["severity_counts"]["high"], 1)
+                    else:
+                        run = json.loads(result.stdout)["runs"][0]
+                        invocation = run["invocations"][0]
+                        self.assertEqual(invocation["properties"]["failOn"], threshold)
+                        self.assertEqual(invocation["exitCode"], code)
+                        self.assertIs(invocation["executionSuccessful"], code != 2)
+
     def test_incomplete_is_distinct_from_no_high_findings(self):
         path = self.root / "file"
         path.write_bytes(b"a" * 10)

@@ -123,6 +123,8 @@ The input is unchanged. Kept files retain their exact bytes, empty directories a
 
 Partial scans never silently pass CI. JSON and SARIF 2.1.0 carry coverage and errors. Byte offsets identify sensitive matches without including matched values in reports; filenames and selected artifact paths remain visible.
 
+On the development branch, saved CLI reports include the effective threshold and exit code. Look for `fail_on` and `exit_code` in text or JSON, or `properties.failOn` and `exitCode` under `runs[0].invocations[0]` in SARIF. A completed scan that reaches the threshold has `executionSuccessful: true` and exit code 1. Partial coverage takes precedence and returns 2 even if the scan already found a high-severity issue.
+
 ### Use the audit as a CI gate
 
 Run the audit against the finished artifact. This Bash step preserves the report for inspection while forwarding the audit's original exit code to CI.

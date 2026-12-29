@@ -54,6 +54,8 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 
 退出码：`0` 为配置检查完成且未达到失败阈值，`1` 为达到阈值，`2` 为部分覆盖或错误。默认失败阈值为 `high`；不应把退出 `0` 理解为完全安全。
 
+开发分支的命令行报告会记录本次生效的阈值和退出码。文本和 JSON 使用 `fail_on` 和 `exit_code`，SARIF 在 `runs[0].invocations[0]` 下使用 `properties.failOn` 和 `exitCode`。完整扫描达到阈值时，`executionSuccessful` 仍为 `true`，退出码为 1。扫描不完整时，即使已发现高风险项，退出码仍为 2。
+
 可参考 [CI 审计示例](../README.md#use-the-audit-as-a-ci-gate)，在保留 JSON 报告的同时把退出码传给 CI。
 
 完整用法、演示与支持矩阵见 [英文 README](../README.md)，实际验证范围见 [验证记录](verification.md)。

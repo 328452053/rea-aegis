@@ -157,10 +157,13 @@ def main(argv: list[str] | None = None) -> int:
                 header_bytes=args.max_header_bytes,
             )
             report = audit(args.artifact, limits)
+            report["fail_on"] = args.fail_on
+            report["exit_code"] = exit_status(report, args.fail_on)
             if args.format == "text":
                 print(
                     f"REAegis {__version__} | coverage={report['coverage']} | members={report['members']}"
                     f" | examined_bytes={report['examined_bytes']}/{report['declared_bytes']}"
+                    f" | fail_on={args.fail_on} | exit_code={report['exit_code']}"
                 )
                 for row in report["findings"]:
                     # JSON quoting prevents terminal controls in malicious filenames.
@@ -178,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
                         sarif(report) if args.format == "sarif" else report, indent=2
                     )
                 )
-            return exit_status(report, args.fail_on)
+            return report["exit_code"]
         if args.command == "keygen":
             result = keygen(args.path)
         elif args.command.startswith("protect-"):
