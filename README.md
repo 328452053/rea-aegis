@@ -151,6 +151,10 @@ exit "$status"
 
 Configure your CI to retain the report on failure if the scan output can be shared with everyone who has access to the job. Reports include paths and filenames.
 
+### Checking webpack development bundles
+
+On the development branch, `rea-aegis audit dist/main.js --format json` recognizes inline maps followed by webpack's escaped `sourceURL=webpack-internal:///` footer. With [`eval-source-map`](https://webpack.js.org/configuration/devtool/), check for `embedded-source` to see whether a map contains original source text. A map without source text can still trigger `source-map`. The audit reads the bundle without running it. To remove an inline map, change the build settings and rebuild. `harden --remove-source-maps` only removes separate map files.
+
 ### Reading ASAR coverage
 
 On the development branch, `rea-aegis audit app.asar` includes the sizes of [unpacked files](https://www.electronjs.org/docs/latest/tutorial/asar-archives#adding-unpacked-files-to-asar-archives) in the declared byte total. For example, 16 packed bytes and a 1,024-byte external file give `examined_bytes=16/1040` when all packed bytes were read. The external size comes from the header. The audit never opens the sidecar, reports partial coverage and exits with code 2. Audit `app.asar.unpacked` separately to check the files you ship.

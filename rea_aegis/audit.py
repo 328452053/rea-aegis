@@ -64,8 +64,10 @@ PRIVATE_KEY = re.compile(
 TOKEN = re.compile(rb"\b(?:AKIA[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9]{36,255})\b")
 REFERENCE = re.compile(rb"[#@][ \t]*sourceMappingURL[ \t]*=")
 # A literal '*' can be part of a data URL. Only '*/' ends a CSS comment.
+# Match webpack's escaped newline and sourceURL footer literally, including case.
 INLINE_MAP = re.compile(
-    rb"[#@][ \t]*sourceMappingURL[ \t]*=[ \t]*(data:\S*?)(?=\s|\*/|$)", re.I
+    rb"(?i:[#@][ \t]*sourceMappingURL[ \t]*=[ \t]*(data:\S*?))"
+    rb"(?=\s|\*/|\\n//# sourceURL=webpack-internal:///|$)"
 )
 
 
