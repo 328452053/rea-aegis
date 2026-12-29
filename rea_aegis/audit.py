@@ -257,14 +257,14 @@ def audit(path: Path, limits: Limits = Limits()) -> dict:
     }
 
 
+def _meets_threshold(row: dict, fail_on: str) -> bool:
+    return SEVERITY[row["severity"]] >= SEVERITY[fail_on]
+
+
 def exit_status(report: dict, fail_on: str) -> int:
     if report["coverage"] != "complete":
         return 2
-    return int(
-        any(
-            SEVERITY[row["severity"]] >= SEVERITY[fail_on] for row in report["findings"]
-        )
-    )
+    return int(any(_meets_threshold(row, fail_on) for row in report["findings"]))
 
 
 def sarif(report: dict) -> dict:
@@ -286,6 +286,14 @@ def sarif(report: dict) -> dict:
     if "exit_code" in report:
         invocation["exitCode"] = report["exit_code"]
         invocation["properties"] = {"failOn": report["fail_on"]}
+
+    def result_properties(row: dict) -> dict:
+        # High and critical share "error", while low and note share "note".
+        properties = {"severity": row["severity"]}
+        if "fail_on" in report:
+            properties["meetsThreshold"] = _meets_threshold(row, report["fail_on"])
+        return properties
+
     return {
         "version": "2.1.0",
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
@@ -315,6 +323,7 @@ def sarif(report: dict) -> dict:
                     {
                         "ruleId": row["rule"],
                         "level": levels[row["severity"]],
+                        "properties": result_properties(row),
                         "message": {"text": row["message"]},
                         "locations": [
                             {

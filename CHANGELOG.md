@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Preserve the original severity of each SARIF result and show which findings meet the CLI threshold, even on partial scans.
 - Report partial coverage for npm `.tgz` packages and common compressed tar filenames, both standalone and inside other artifacts.
 - Record the effective `--fail-on` threshold and audit exit code in CLI text, JSON and SARIF reports.
 - Fix a crash when redirecting `rea-aegis --help` to a pipe or file using Windows CP1252 or ASCII.

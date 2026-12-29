@@ -125,10 +125,15 @@ class AuditTests(unittest.TestCase):
             self.assertNotIn("source-map", [row["rule"] for row in report["findings"]])
 
     def test_sarif_from_library_audit_does_not_invent_a_cli_exit_code(self):
+        (self.root / "app.pdb").touch()
         report = audit(self.root)
-        invocation = sarif(report)["runs"][0]["invocations"][0]
+        run = sarif(report)["runs"][0]
+        invocation = run["invocations"][0]
         self.assertNotIn("exitCode", invocation)
         self.assertNotIn("failOn", invocation.get("properties", {}))
+        props = run["results"][0]["properties"]
+        self.assertEqual(props["severity"], "medium")
+        self.assertNotIn("meetsThreshold", props)
 
     def test_sarif_carries_the_same_inventory_and_severity_summary_as_json(self):
         (self.root / ".env").write_text("HOST=localhost")

@@ -127,6 +127,8 @@ Partial scans never silently pass CI. JSON and SARIF 2.1.0 carry coverage and er
 
 On the development branch, saved CLI reports include the effective threshold and exit code. Look for `fail_on` and `exit_code` in text or JSON, or `properties.failOn` and `exitCode` under `runs[0].invocations[0]` in SARIF. A completed scan that reaches the threshold has `executionSuccessful: true` and exit code 1. Partial coverage takes precedence and returns 2 even if the scan already found a high-severity issue.
 
+For example, with `--fail-on critical`, both `high` and `critical` findings have SARIF level `error`. Each result in `runs[0].results` preserves its original `properties.severity`. Filter CLI results on `properties.meetsThreshold` to select just the critical findings in this example. Check the invocation exit code separately for incomplete coverage.
+
 ### Use the audit as a CI gate
 
 Run the audit against the finished artifact. This Bash step preserves the report for inspection while forwarding the audit's original exit code to CI.
