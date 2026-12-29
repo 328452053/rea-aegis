@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Report filename findings for unpacked ASAR files and encrypted ZIP members while keeping their contents explicitly unexamined.
 - Recognize inline source maps in webpack eval bundles so reports distinguish embedded source text from maps built without sources.
 - Audit copied Python zip applications when an added or longer interpreter line shifts the ZIP directory past its recorded offset.
 - Report the relative path and mismatched receipt fields on `verify` failures so CI can distinguish changed content, byte count and POSIX executable state.

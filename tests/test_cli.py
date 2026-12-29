@@ -246,6 +246,39 @@ class CliTests(unittest.TestCase):
                     ],
                 )
 
+    def test_unread_archive_names_keep_encrypted_zip_findings_in_sarif(self):
+        path = self.root / "release.zip"
+        marker = b"-----BEGIN PRIVATE KEY-----"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("config/.env", marker)
+            archive.writestr("app.js", b"abc")
+        # Synthetic encryption flags on the first entry. Its bytes must stay unread.
+        data = bytearray(path.read_bytes())
+        data[6] |= 1
+        data[data.index(b"PK\x01\x02") + 8] |= 1
+        path.write_bytes(data)
+        result = self.cli("audit", path, "--format", "sarif", "--max-total-bytes", "3")
+        self.assertEqual(result.returncode, 2, result.stdout)
+        run = json.loads(result.stdout)["runs"][0]
+        self.assertEqual(run["properties"]["coverage"], "partial")
+        self.assertEqual(run["properties"]["examinedBytes"], 3)
+        self.assertEqual(run["properties"]["declaredBytes"], len(marker) + 3)
+        self.assertEqual(run["invocations"][0]["exitCode"], 2)
+        rows = {row["ruleId"]: row for row in run["results"]}
+        self.assertEqual(set(rows), {"unexamined", "environment-file"})
+        env = rows["environment-file"]
+        self.assertEqual(
+            env["properties"], {"severity": "high", "meetsThreshold": True}
+        )
+        rules = {row["id"]: row for row in run["tool"]["driver"]["rules"]}
+        summary = rules["environment-file"]["shortDescription"]["text"]
+        self.assertIn("Filename", summary)
+        self.assertEqual(env["message"]["text"], f"{summary} Contents were not read.")
+        location = env["locations"][0]["physicalLocation"]
+        self.assertEqual(location["artifactLocation"]["uri"], "zip%5B0%5D/config/.env")
+        self.assertNotIn("region", location)
+        self.assertNotIn("BEGIN PRIVATE KEY", result.stdout)
+
     def test_tgz_is_incomplete_standalone_and_inside_zip(self):
         source = self.root / "index.js"
         source.write_bytes(b"module.exports = 42;")
