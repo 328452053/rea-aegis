@@ -383,6 +383,42 @@ class CliTests(unittest.TestCase):
                 self.assertIn("Not a portable relative file path", result.stderr)
                 self.assertFalse(output.exists())
 
+    def test_verify_identifies_changed_file_fields_without_printing_values(self):
+        source = self.root / "release"
+        output = self.root / "copy"
+        (source / "config").mkdir(parents=True)
+        (source / ".env").touch()
+        (source / "config/app.txt").write_bytes(b"version=1\n")
+        result = self.cli("harden", source, output, "--omit", ".env")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pin = json.loads(result.stdout)["receipt_sha256"]
+
+        for content, fields in (
+            (b"version=2\n", ["sha256"]),
+            (b"version=1\r\n", ["sha256", "bytes"]),
+        ):
+            with self.subTest(fields=fields):
+                (output / "config/app.txt").write_bytes(content)
+                checked = self.cli("verify", output, "--receipt-sha256", pin)
+                self.assertEqual(checked.returncode, 2)
+                self.assertEqual(checked.stdout, "")
+                self.assertEqual(
+                    json.loads(checked.stderr),
+                    {
+                        "ok": False,
+                        "error": "Output file differs from receipt: config/app.txt",
+                        "path": "config/app.txt",
+                        "mismatched_fields": fields,
+                    },
+                )
+
+        wrong_pin = self.cli("verify", output, "--receipt-sha256", "0" * 64)
+        self.assertEqual(wrong_pin.returncode, 2)
+        error = json.loads(wrong_pin.stderr)
+        self.assertIn("externally pinned", error["error"])
+        self.assertNotIn("path", error)
+        self.assertNotIn("mismatched_fields", error)
+
     def test_missing_receipt_and_invalid_json_have_structured_errors(self):
         self.assertEqual(self.cli("verify", self.root).returncode, 2)
         (self.root / ".rea-aegis.json").write_text("{")

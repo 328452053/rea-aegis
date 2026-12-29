@@ -25,6 +25,18 @@ RECEIPT_LIMIT = 4 * 1024 * 1024
 SHA256_HEX = re.compile(r"[0-9a-fA-F]{64}")
 
 
+class ReceiptFileMismatch(ArtifactError):
+    """A file in the output inventory differs from its recorded metadata."""
+
+    def __init__(self, path: str, mismatched_fields: tuple[str, ...]):
+        super().__init__(path, mismatched_fields)
+        self.path = path
+        self.mismatched_fields = mismatched_fields
+
+    def __str__(self) -> str:
+        return f"Output file differs from receipt: {self.path}"
+
+
 def canonical(value: object) -> bytes:
     return (
         json.dumps(
@@ -292,8 +304,9 @@ def verify(root: Path, expected_receipt: str | None = None) -> dict:
             if os.name == "nt"
             else ("sha256", "bytes", "executable")
         )
-        if any(actual[key] != facts[key] for key in keys):
-            raise ArtifactError(f"Output file differs from receipt: {name}")
+        mismatched = tuple(key for key in keys if actual[key] != facts[key])
+        if mismatched:
+            raise ReceiptFileMismatch(name, mismatched)
     if tree_inventory(root, includes_receipt=True) != (names, actual_directories):
         raise ArtifactError("Output inventory changed during verification")
     return {

@@ -115,6 +115,12 @@ Source maps are removed only after bounded JSON interpretation; malformed or ove
 
 The input is unchanged. Kept files retain their exact bytes, empty directories are preserved, and POSIX executable bits are checked. `audit` and `harden` operate on file bytes. `run-native` explicitly executes an authenticated ELF payload; `gateway-serve` runs your selected server-side handler. Symlinks and special files are refused during hardening and verification.
 
+### Diagnosing a verification failure
+
+On the development branch, when a file differs from its receipt, `verify` exits with code 2 and writes JSON to stderr. Use `path` to identify the first mismatched file and `mismatched_fields` to see which checks failed. A same-length edit changes `sha256`. Converting LF to CRLF also changes `bytes`. On POSIX, a lost executable bit can produce just `["executable"]`.
+
+The error includes the relative path and field names without file contents or digest values. A wrong receipt pin stops verification before file comparison, so that error has neither field.
+
 ### CI exit codes
 
 | Code | Meaning |
