@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Audit Python `.pyz` and `.pyzw` applications with the bounded ZIP reader and report partial coverage when they appear inside another artifact.
 - Preserve the original severity of each SARIF result and show which findings meet the CLI threshold, even on partial scans.
 - Report partial coverage for npm `.tgz` packages and common compressed tar filenames, both standalone and inside other artifacts.
 - Record the effective `--fail-on` threshold and audit exit code in CLI text, JSON and SARIF reports.

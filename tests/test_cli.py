@@ -6,6 +6,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import zipapp
 import zipfile
 from unittest.mock import patch
 from pathlib import Path
@@ -148,6 +149,41 @@ class CliTests(unittest.TestCase):
                 findings = {row["rule"]: row for row in report["findings"]}
                 self.assertEqual(findings["embedded-source"]["byte_offset"], 2)
                 self.assertNotIn("internalMarker", result.stdout)
+
+    def test_zipapp_reports_packaged_environment_and_python_source(self):
+        source = self.root / "app"
+        source.mkdir()
+        main = b'print("hello")\n'
+        config = b"HOST=localhost\n"
+        (source / "__main__.py").write_bytes(main)
+        (source / ".env").write_bytes(config)
+        for name, compressed, interpreter in (
+            ("app.pyz", True, None),
+            ("app.PYZW", False, "/usr/bin/env python3"),
+        ):
+            with self.subTest(name=name):
+                app = self.root / name
+                zipapp.create_archive(
+                    source, app, interpreter=interpreter, compressed=compressed
+                )
+                with zipfile.ZipFile(app) as archive:
+                    names = archive.namelist()
+                result = self.cli("audit", app, "--format", "json")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                report = json.loads(result.stdout)
+                self.assertEqual(report["coverage"], "complete")
+                self.assertEqual(report["members"], 2)
+                self.assertEqual(report["examined_bytes"], len(main) + len(config))
+                self.assertCountEqual(
+                    [(row["rule"], row["path"]) for row in report["findings"]],
+                    [
+                        ("environment-file", f"zip[{names.index('.env')}]/.env"),
+                        (
+                            "source-attachment",
+                            f"zip[{names.index('__main__.py')}]/__main__.py",
+                        ),
+                    ],
+                )
 
     def test_tgz_is_incomplete_standalone_and_inside_zip(self):
         source = self.root / "index.js"
