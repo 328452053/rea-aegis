@@ -1,4 +1,5 @@
 import base64
+import io
 import json
 import os
 import struct
@@ -6,12 +7,14 @@ import tempfile
 import unittest
 import warnings
 import zipfile
+from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import quote_from_bytes
 
 from rea_aegis.artifacts import Limits
 from rea_aegis.audit import audit, exit_status, sarif
+from rea_aegis.cli import main
 
 
 def source_map():
@@ -340,7 +343,46 @@ class AuditTests(unittest.TestCase):
         report = audit(path)
         self.assertEqual(report["members"], 2)
         self.assertEqual(report["coverage"], "partial")
+        self.assertEqual(report["declared_bytes"], len(data) + 4)
+        self.assertEqual(report["examined_bytes"], len(data))
         self.assertTrue(any(r["rule"] == "embedded-source" for r in report["findings"]))
+
+    def test_asar_unpacked_sizes_do_not_consume_the_read_budget(self):
+        path = self.root / "app.asar"
+        files = {
+            "data.bin": {"unpacked": True, "size": 1024},
+            "empty.bin": {"unpacked": True, "size": 0},
+            "alias": {"unpacked": True, "link": "data.bin"},
+            "main.js": {"offset": "0", "size": 3},
+        }
+        path.write_bytes(asar({"files": files}, b"abc"))
+        report = audit(path, replace(Limits(), total_bytes=3))
+        self.assertEqual(report["errors"], [])
+        self.assertEqual(report["members"], 4)
+        self.assertEqual(exit_status(report, "high"), 2)
+        props = sarif(report)["runs"][0]["properties"]
+        self.assertEqual(props["declaredBytes"], 1027)
+        self.assertEqual(props["examinedBytes"], 3)
+        self.assertCountEqual(
+            [r["path"] for r in report["findings"] if r["rule"] == "unexamined"],
+            ["data.bin", "empty.bin", "alias"],
+        )
+
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(["audit", str(path), "--max-total-bytes", "3"]), 2)
+        self.assertIn("examined_bytes=3/1027", output.getvalue())
+        self.assertIn("declared size 1024 B", output.getvalue())
+
+    def test_invalid_asar_unpacked_sizes_do_not_enter_totals(self):
+        path = self.root / "app.asar"
+        for size in (None, True, -1, "12", 1.5, 2**64):
+            with self.subTest(size=size):
+                node = {"unpacked": True, "size": size}
+                path.write_bytes(asar({"files": {"bad.bin": node}}))
+                report = audit(path)
+                self.assertEqual(report["coverage"], "partial")
+                self.assertEqual(report["declared_bytes"], 0)
+                self.assertTrue(report["errors"])
 
     def test_asar_entry_budget_checks_children_before_traversal(self):
         path = self.root / "release.asar"

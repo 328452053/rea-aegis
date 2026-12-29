@@ -139,6 +139,12 @@ def inspect(member: Member) -> list[dict]:
 
     if member.kind == "directory":
         return findings
+    if member.kind == "external":
+        add(
+            "unexamined",
+            f"External ASAR file was not read (declared size {member.size} B).",
+        )
+        return findings
     if member.kind != "file":
         add("unexamined", f"{member.kind} member was not followed or read.")
         return findings

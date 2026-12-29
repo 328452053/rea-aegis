@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Count the declared size of unpacked ASAR files in text, JSON and SARIF reports without reading external files or consuming the content budget.
 - Audit Python `.pyz` and `.pyzw` applications with the bounded ZIP reader and report partial coverage when they appear inside another artifact.
 - Preserve the original severity of each SARIF result and show which findings meet the CLI threshold, even on partial scans.
 - Report partial coverage for npm `.tgz` packages and common compressed tar filenames, both standalone and inside other artifacts.
