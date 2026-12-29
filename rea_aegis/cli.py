@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -85,9 +86,11 @@ def main(argv: list[str] | None = None) -> int:
     protect.add_argument(
         "--omit",
         action="append",
+        # Keep empty and dot components visible to the portable path validator.
+        type=lambda value: value.replace(os.sep, "/"),
         default=[],
         metavar="RELATIVE_FILE",
-        help="Omit this exact file, not a glob; repeatable",
+        help="Omit an exact relative file path using / or native separators (repeatable)",
     )
     check = commands.add_parser(
         "verify", help="Verify output inventory and file bytes against its receipt"
