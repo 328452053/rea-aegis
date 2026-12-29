@@ -239,6 +239,46 @@ class CliTests(unittest.TestCase):
         self.assertEqual(self.cli("audit", self.root / "missing").returncode, 2)
         self.assertEqual(self.cli("harden", self.root, self.root / "out").returncode, 2)
 
+    def test_omit_accepts_native_separators_and_records_portable_paths(self):
+        source = self.root / "source"
+        output = self.root / "output"
+        relative = Path("config") / "local.txt"
+        (source / "config").mkdir(parents=True)
+        (source / relative).write_bytes(b"private")
+        (source / "local.txt").write_bytes(b"keep")
+
+        result = self.cli("harden", source, output, "--omit", relative)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((source / relative).read_bytes(), b"private")
+        self.assertFalse((output / relative).exists())
+        self.assertEqual((output / "local.txt").read_bytes(), b"keep")
+        receipt = json.loads((output / ".rea-aegis.json").read_bytes())
+        self.assertEqual(receipt["policy"]["omit"], ["config/local.txt"])
+        self.assertEqual(receipt["removed"][0]["path"], "config/local.txt")
+        digest = json.loads(result.stdout)["receipt_sha256"]
+        checked = self.cli("verify", output, "--receipt-sha256", digest)
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+
+    def test_omit_rejects_ambiguous_paths_before_copying(self):
+        source = self.root / "source"
+        output = self.root / "output"
+        (source / "config").mkdir(parents=True)
+        (source / "config" / "local.txt").touch()
+        invalid = [
+            r"config\.\local.txt",
+            r"config\\local.txt",
+            r"..\local.txt",
+            r"C:\local.txt",
+        ]
+        if os.name != "nt":
+            invalid.append(r"config\local.txt")
+        for name in invalid:
+            with self.subTest(name=name):
+                result = self.cli("harden", source, output, "--omit", name)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("Not a portable relative file path", result.stderr)
+                self.assertFalse(output.exists())
+
     def test_missing_receipt_and_invalid_json_have_structured_errors(self):
         self.assertEqual(self.cli("verify", self.root).returncode, 2)
         (self.root / ".rea-aegis.json").write_text("{")
