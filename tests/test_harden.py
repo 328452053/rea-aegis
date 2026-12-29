@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from rea_aegis.artifacts import ArtifactError, Limits
-from rea_aegis.harden import RECEIPT, canonical, harden, verify
+from rea_aegis.harden import RECEIPT, ReceiptFileMismatch, canonical, harden, verify
 
 
 class HardenTests(unittest.TestCase):
@@ -250,8 +250,10 @@ class HardenTests(unittest.TestCase):
         self.harden()
         self.assertTrue(os.access(self.output / "main.js", os.X_OK))
         (self.output / "main.js").chmod(0o644)
-        with self.assertRaises(ArtifactError):
+        with self.assertRaises(ReceiptFileMismatch) as caught:
             verify(self.output)
+        self.assertEqual(caught.exception.path, "main.js")
+        self.assertEqual(caught.exception.mismatched_fields, ("executable",))
 
     @unittest.skipIf(os.name == "nt", "Requires POSIX symlink creation")
     def test_link_input_is_refused_even_when_omitted(self):
