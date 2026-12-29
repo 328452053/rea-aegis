@@ -8,6 +8,7 @@ import lzma
 import re
 import zipfile
 import zlib
+from collections.abc import Iterator
 from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, unquote_to_bytes
@@ -42,6 +43,13 @@ RULES = {
     "debug-sidecar": ("medium", "Debug sidecar exposes analysis metadata."),
     "unexamined": ("note", "Member content was not fully examined."),
     "nested-archive": ("note", "Archive members were not inspected."),
+}
+# SARIF rule summaries also apply to entries known only from archive metadata.
+FILENAME_DESCRIPTIONS = {
+    "environment-file": "Filename suggests an environment file.",
+    "source-attachment": "Filename suggests a source file.",
+    "debug-sidecar": "Path suggests a debug sidecar.",
+    "nested-archive": "Filename suggests a nested archive.",
 }
 # Includes standalone formats that the artifact reader treats as ordinary files.
 ARCHIVE_SUFFIXES = ZIP_SUFFIXES + (
@@ -124,6 +132,24 @@ def source_map_contents(value: dict) -> tuple[bool, bool]:
     return embedded, external
 
 
+def filename_rules(path: PurePosixPath) -> Iterator[str]:
+    """Yield rules that require only the member path."""
+    name = path.name.lower()
+    if name == ".env" or (
+        name.startswith(".env.")
+        and not name.endswith((".example", ".sample", ".template"))
+    ):
+        yield "environment-file"
+    if name.endswith((".ts", ".tsx", ".py", ".c", ".cpp", ".rs", ".go")):
+        yield "source-attachment"
+    if name.endswith((".pdb", ".debug", ".dwarf")) or any(
+        part.lower().endswith(".dsym") for part in path.parts
+    ):
+        yield "debug-sidecar"
+    if name.endswith(ARCHIVE_SUFFIXES):
+        yield "nested-archive"
+
+
 def inspect(member: Member) -> list[dict]:
     findings = []
 
@@ -141,21 +167,25 @@ def inspect(member: Member) -> list[dict]:
 
     if member.kind == "directory":
         return findings
-    if member.kind == "external":
-        add(
-            "unexamined",
-            f"External ASAR file was not read (declared size {member.size} B).",
-        )
-        return findings
+    path = PurePosixPath(member.path)
     if member.kind != "file":
-        add("unexamined", f"{member.kind} member was not followed or read.")
+        if member.kind == "external":
+            add(
+                "unexamined",
+                f"External ASAR file was not read (declared size {member.size} B).",
+            )
+        else:
+            add("unexamined", f"{member.kind} member was not followed or read.")
+        if member.kind in ("external", "encrypted"):
+            for rule in filename_rules(path):
+                add(rule, f"{FILENAME_DESCRIPTIONS[rule]} Contents were not read.")
         return findings
     if len(member.data) != member.size:
         add(
             "unexamined",
             f"Only {len(member.data)} of {member.size} bytes were examined.",
         )
-    name = PurePosixPath(member.path).name.lower()
+    name = path.name.lower()
     if name.endswith(".map"):
         parsed = source_map(member.data)
         if parsed is not None:
@@ -208,19 +238,8 @@ def inspect(member: Member) -> list[dict]:
                         at,
                         "Indexed source map references unread external sections.",
                     )
-    if name == ".env" or (
-        name.startswith(".env.")
-        and not name.endswith((".example", ".sample", ".template"))
-    ):
-        add("environment-file")
-    if name.endswith((".ts", ".tsx", ".py", ".c", ".cpp", ".rs", ".go")):
-        add("source-attachment")
-    if name.endswith((".pdb", ".debug", ".dwarf", ".dsym")) or any(
-        part.lower().endswith(".dsym") for part in PurePosixPath(member.path).parts
-    ):
-        add("debug-sidecar")
-    if name.endswith(ARCHIVE_SUFFIXES):
-        add("nested-archive")
+    for rule in filename_rules(path):
+        add(rule)
     return findings
 
 
@@ -312,7 +331,12 @@ def sarif(report: dict) -> dict:
                         "name": "rea-aegis",
                         "version": __version__,
                         "rules": [
-                            {"id": name, "shortDescription": {"text": message}}
+                            {
+                                "id": name,
+                                "shortDescription": {
+                                    "text": FILENAME_DESCRIPTIONS.get(name, message)
+                                },
+                            }
                             for name, (_, message) in RULES.items()
                         ],
                     }
