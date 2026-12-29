@@ -197,6 +197,29 @@ class AuditTests(unittest.TestCase):
             all(row["rule"] == "nested-archive" for row in report["findings"])
         )
 
+    def test_zipapps_respect_archive_limits_and_nested_coverage(self):
+        app = self.root / "release.pyz"
+        with zipfile.ZipFile(app, "w") as archive:
+            archive.writestr("__main__.py", "print(1)")
+        limited = audit(app, replace(Limits(), archive_bytes=1))
+        self.assertEqual(exit_status(limited, "high"), 2)
+        self.assertEqual(limited["members"], 0)
+        self.assertTrue(limited["errors"])
+
+        broken = self.root / "broken.pyzw"
+        broken.write_bytes(b"not a ZIP")
+        self.assertEqual(exit_status(audit(broken), "high"), 2)
+        directory = audit(self.root)
+        self.assertEqual(exit_status(directory, "high"), 2)
+        self.assertCountEqual(
+            [
+                row["path"]
+                for row in directory["findings"]
+                if row["rule"] == "nested-archive"
+            ],
+            [app.name, broken.name],
+        )
+
     def test_duplicate_zip_names_keep_both_occurrences(self):
         path = self.root / "app.zip"
         with warnings.catch_warnings():

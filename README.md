@@ -145,6 +145,14 @@ exit "$status"
 
 Configure your CI to retain the report on failure if the scan output can be shared with everyone who has access to the job. Reports include paths and filenames.
 
+### Auditing Python zip applications
+
+On the development branch, run `rea-aegis audit app.pyz --format json` to inspect the files packaged by [Python's zipapp](https://docs.python.org/3/library/zipapp.html). Standalone `.pyz` and `.pyzw` files use the same limits and layout checks as classic ZIP archives. The audit reads members without launching the application or extracting files to disk.
+
+If you need an interpreter line, pass `-p` when building from the source directory. Adding a shebang to a copy of an existing archive can shift the ZIP directory relative to its recorded offset. The reader reports partial coverage (exit 2) for that layout.
+
+If a directory, ZIP or ASAR contains a zip application, the outer audit reports `nested-archive` and exits with partial coverage (2). Audit the zip application separately to check its members.
+
 ### Auditing npm packages
 
 On the development branch, auditing a `.tgz` file from [npm pack](https://docs.npmjs.com/cli/v10/commands/npm-pack/) reports `nested-archive`, partial coverage and exit code 2. REAegis checks the container bytes within the configured limits and does not unpack tar members. To inspect individual files, audit the directory staged for packaging. That scan covers the staged files only.

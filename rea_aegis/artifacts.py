@@ -14,7 +14,17 @@ from pathlib import Path
 from typing import BinaryIO, Iterator
 
 
-ZIP_SUFFIXES = (".zip", ".whl", ".jar", ".apk", ".aab", ".vsix", ".nupkg")
+ZIP_SUFFIXES = (
+    ".zip",
+    ".whl",
+    ".pyz",
+    ".pyzw",
+    ".jar",
+    ".apk",
+    ".aab",
+    ".vsix",
+    ".nupkg",
+)
 
 
 class ArtifactError(ValueError):
