@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Detect private-key markers and credential candidates in source text carried by inline source maps, even when minification removes them from the bundle's executable code.
 - Report filename findings for unpacked ASAR files and encrypted ZIP members while keeping their contents explicitly unexamined.
 - Recognize inline source maps in webpack eval bundles so reports distinguish embedded source text from maps built without sources.
 - Audit copied Python zip applications when an added or longer interpreter line shifts the ZIP directory past its recorded offset.

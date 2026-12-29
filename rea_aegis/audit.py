@@ -8,7 +8,7 @@ import lzma
 import re
 import zipfile
 import zlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, unquote_to_bytes
@@ -70,6 +70,7 @@ PRIVATE_KEY = re.compile(
     rb"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----"
 )
 TOKEN = re.compile(rb"\b(?:AKIA[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9]{36,255})\b")
+SENSITIVE_RULES = ((PRIVATE_KEY, "private-key"), (TOKEN, "credential-candidate"))
 REFERENCE = re.compile(rb"[#@][ \t]*sourceMappingURL[ \t]*=")
 # A literal '*' can be part of a data URL. Only '*/' ends a CSS comment.
 # Match webpack's escaped newline and sourceURL footer literally, including case.
@@ -110,14 +111,21 @@ def source_map(data: bytes) -> dict | None:
     return None
 
 
-def source_map_contents(value: dict) -> tuple[bool, bool]:
+def source_map_contents(
+    value: dict, *, on_source: Callable[[str], None] | None = None
+) -> tuple[bool, bool]:
     embedded = external = False
     pending = [value]
     while pending:
         item = pending.pop()
         content = item.get("sourcesContent")
-        if isinstance(content, list) and any(isinstance(s, str) and s for s in content):
-            embedded = True
+        if isinstance(content, list):
+            for source in content:
+                if isinstance(source, str) and source:
+                    embedded = True
+                    if on_source is None:
+                        break
+                    on_source(source)
         sections = item.get("sections")
         if not isinstance(sections, list):
             continue
@@ -203,22 +211,31 @@ def inspect(member: Member) -> list[dict]:
                 "unexamined",
                 "Map-named member could not be interpreted as a v3 source map.",
             )
-    for expression, rule in [
-        (PRIVATE_KEY, "private-key"),
-        (TOKEN, "credential-candidate"),
-        (REFERENCE, "source-map-reference"),
-    ]:
+    # Prefer exact raw byte matches to locations in encoded maps.
+    matched_rules: set[str] = set()
+    for expression, rule in (*SENSITIVE_RULES, (REFERENCE, "source-map-reference")):
         match = expression.search(member.data)
         if match:
             # No matched values/snippets: sensitive content never enters a report.
             add(rule, offset=match.start())
+            matched_rules.add(rule)
     if not name.endswith(".map"):
-        inline_rules: set[str] = set()
 
         def add_inline(rule: str, at: int, detail: str | None = None):
-            if rule not in inline_rules:
+            if rule not in matched_rules:
                 add(rule, detail, at)
-                inline_rules.add(rule)
+                matched_rules.add(rule)
+
+        def inspect_source(source: str):
+            # Scan one original at a time. Never expand maps inside sources.
+            data = source.encode("utf-8", errors="surrogatepass")
+            for expression, rule in SENSITIVE_RULES:
+                if rule not in matched_rules and expression.search(data):
+                    add_inline(
+                        rule,
+                        at,
+                        f"{RULES[rule][1]} Offset points to the inline source map containing the match.",
+                    )
 
         for inline in INLINE_MAP.finditer(member.data):
             parsed = inline_source_map(inline.group(1))
@@ -229,7 +246,9 @@ def inspect(member: Member) -> list[dict]:
                 )
             else:
                 add_inline("source-map", at, "Inline v3 source map is attached.")
-                embedded, external = source_map_contents(parsed)
+                embedded, external = source_map_contents(
+                    parsed, on_source=inspect_source
+                )
                 if embedded:
                     add_inline("embedded-source", at)
                 if external:

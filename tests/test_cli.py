@@ -182,6 +182,55 @@ class CliTests(unittest.TestCase):
                 self.assertNotIn("originalMarker", result.stdout)
                 self.assertNotIn(payload, result.stdout)
 
+    def test_sensitive_markers_only_in_inline_sources_reach_the_ci_threshold(self):
+        path = self.root / "app.js"
+        header = "-----BEGIN PRIVATE KEY-----"
+        candidate = "ghp_" + "z" * 36
+        data = {
+            "version": 3,
+            "sources": ["entry.js"],
+            "sourcesContent": [f"// {header}\n// {candidate}\nconsole.log(7)"],
+            "names": [],
+            "mappings": "AAAA",
+        }
+        payload = base64.b64encode(json.dumps(data).encode()).decode()
+        prefix = b"console.log(7);\n//"
+        path.write_bytes(
+            prefix
+            + b"# sourceMappingURL=data:application/json;base64,"
+            + payload.encode()
+        )
+        for fmt in ("text", "json", "sarif"):
+            with self.subTest(fmt=fmt):
+                result = self.cli(
+                    "audit", path, "--format", fmt, "--fail-on", "critical"
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                for value in (header, candidate, payload, "console.log"):
+                    self.assertNotIn(value, result.stdout + result.stderr)
+                if fmt == "text":
+                    self.assertIn("CRITICAL private-key", result.stdout)
+                    self.assertIn("credential-candidate", result.stdout)
+                elif fmt == "json":
+                    report = json.loads(result.stdout)
+                    self.assertEqual(report["coverage"], "complete")
+                    self.assertEqual(report["severity_counts"]["critical"], 1)
+                    self.assertEqual(report["severity_counts"]["high"], 2)
+                    rows = {r["rule"]: r for r in report["findings"]}
+                    for rule in ("private-key", "credential-candidate"):
+                        self.assertEqual(rows[rule]["byte_offset"], len(prefix))
+                        self.assertIn("inline source map", rows[rule]["message"])
+                else:
+                    run = json.loads(result.stdout)["runs"][0]
+                    rows = {r["ruleId"]: r for r in run["results"]}
+                    for rule in ("private-key", "credential-candidate"):
+                        row = rows[rule]
+                        self.assertIs(
+                            row["properties"]["meetsThreshold"], rule == "private-key"
+                        )
+                        location = row["locations"][0]["physicalLocation"]
+                        self.assertEqual(location["region"]["byteOffset"], len(prefix))
+
     def test_copied_zipapp_with_added_or_longer_interpreter_keeps_findings(self):
         source = self.root / "src"
         source.mkdir()

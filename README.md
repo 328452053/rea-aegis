@@ -155,6 +155,10 @@ Configure your CI to retain the report on failure if the scan output can be shar
 
 On the development branch, `rea-aegis audit dist/main.js --format json` recognizes inline maps followed by webpack's escaped `sourceURL=webpack-internal:///` footer. With [`eval-source-map`](https://webpack.js.org/configuration/devtool/), check for `embedded-source` to see whether a map contains original source text. A map without source text can still trigger `source-map`. The audit reads the bundle without running it. To remove an inline map, change the build settings and rebuild. `harden --remove-source-maps` only removes separate map files.
 
+With [`inline-source-map`](https://webpack.js.org/configuration/devtool/), a comment removed by minification can survive in the map's `sourcesContent`. The development branch checks each embedded source for private-key markers and credential candidates. For example, `rea-aegis audit dist/main.js --fail-on critical` exits with code 1 on a complete scan if a private-key header appears only in the encoded source.
+
+Each of these rules reports at most once per member. A direct byte match takes priority. Otherwise, the reported offset points to the start of the matching map's `# sourceMappingURL` or `@ sourceMappingURL` directive. Reports omit the matched text. The audit does not validate credentials or follow maps inside embedded sources.
+
 ### Reviewing unread archive entries
 
 On the development branch, unpacked ASAR files and encrypted ZIP members can trigger filename rules alongside `unexamined`. For example, an entry named `config/.env.production` gets a high-severity `environment-file` finding. The name alone cannot establish what the file contains or whether an ASAR sidecar was distributed. Check the actual release files before drawing conclusions.
