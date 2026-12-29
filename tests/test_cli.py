@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -49,6 +50,18 @@ class CliTests(unittest.TestCase):
             text=True,
             timeout=20,
         )
+
+    def test_help_can_be_piped_through_legacy_encodings(self):
+        for encoding in ("cp1252", "ascii"):
+            with self.subTest(encoding=encoding):
+                with patch.dict(
+                    os.environ, PYTHONIOENCODING=f"{encoding}:strict", LANGUAGE="C"
+                ):
+                    result = self.cli("--help")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, "")
+                for command in ("rea-aegis", "audit", "harden", "verify", "--version"):
+                    self.assertIn(command, result.stdout)
 
     def test_real_cli_audit_harden_verify_and_tamper(self):
         source = ROOT / "examples/demo"

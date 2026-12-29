@@ -33,7 +33,8 @@ def budget(value: str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="rea-aegis", description="Audit → harden → verify release exposure."
+        prog="rea-aegis",
+        description="Audit a release, harden a copy, and verify the result.",
     )
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command", required=True)
