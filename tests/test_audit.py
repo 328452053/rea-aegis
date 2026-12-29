@@ -124,6 +124,12 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(report["coverage"], "partial")
             self.assertNotIn("source-map", [row["rule"] for row in report["findings"]])
 
+    def test_sarif_from_library_audit_does_not_invent_a_cli_exit_code(self):
+        report = audit(self.root)
+        invocation = sarif(report)["runs"][0]["invocations"][0]
+        self.assertNotIn("exitCode", invocation)
+        self.assertNotIn("failOn", invocation.get("properties", {}))
+
     def test_sarif_carries_the_same_inventory_and_severity_summary_as_json(self):
         (self.root / ".env").write_text("HOST=localhost")
         (self.root / "more.txt").write_text("other")
