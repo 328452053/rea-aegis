@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Report partial coverage for npm `.tgz` packages and common compressed tar filenames, both standalone and inside other artifacts.
 - Record the effective `--fail-on` threshold and audit exit code in CLI text, JSON and SARIF reports.
 - Fix a crash when redirecting `rea-aegis --help` to a pipe or file using Windows CP1252 or ASCII.
 - Test receipt errors on Windows with Python 3.14 in CI, including deeply nested arrays that reach schema validation on some interpreters.

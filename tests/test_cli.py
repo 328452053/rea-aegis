@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 import zipfile
@@ -147,6 +148,32 @@ class CliTests(unittest.TestCase):
                 findings = {row["rule"]: row for row in report["findings"]}
                 self.assertEqual(findings["embedded-source"]["byte_offset"], 2)
                 self.assertNotIn("internalMarker", result.stdout)
+
+    def test_tgz_is_incomplete_standalone_and_inside_zip(self):
+        source = self.root / "index.js"
+        source.write_bytes(b"module.exports = 42;")
+        package = self.root / "demo-1.0.0.tgz"
+        with tarfile.open(package, "w:gz") as archive:
+            archive.add(source, arcname="package/index.js")
+        release = self.root / "release.zip"
+        with zipfile.ZipFile(release, "w") as archive:
+            archive.write(package, "packages/DEMO.TGZ")
+
+        for path, label in (
+            (package, package.name),
+            (release, "zip[0]/packages/DEMO.TGZ"),
+        ):
+            with self.subTest(path=path):
+                result = self.cli("audit", path, "--format", "json")
+                self.assertEqual(result.returncode, 2, result.stdout)
+                report = json.loads(result.stdout)
+                self.assertEqual(report["coverage"], "partial")
+                self.assertEqual(report["members"], 1)
+                self.assertEqual(report["examined_bytes"], package.stat().st_size)
+                self.assertEqual(
+                    [(row["rule"], row["path"]) for row in report["findings"]],
+                    [("nested-archive", label)],
+                )
 
     def test_cli_can_lower_archive_and_entry_limits(self):
         archive = self.root / "release.zip"

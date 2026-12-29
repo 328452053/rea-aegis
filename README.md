@@ -141,6 +141,12 @@ exit "$status"
 
 Configure your CI to retain the report on failure if the scan output can be shared with everyone who has access to the job. Reports include paths and filenames.
 
+### Auditing npm packages
+
+On the development branch, auditing a `.tgz` file from [npm pack](https://docs.npmjs.com/cli/v10/commands/npm-pack/) reports `nested-archive`, partial coverage and exit code 2. REAegis checks the container bytes within the configured limits and does not unpack tar members. To inspect individual files, audit the directory staged for packaging. That scan covers the staged files only.
+
+The same filename rule covers `.tar.gz`, `.tar.bz2`, `.tbz`, `.tbz2`, `.tar.xz`, `.txz`, `.tar.zst` and `.tzst`, including files inside a directory, ZIP or ASAR.
+
 ## Capabilities in 0.1.1
 
 | Input / capability | Support |
