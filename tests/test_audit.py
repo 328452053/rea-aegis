@@ -242,6 +242,52 @@ class AuditTests(unittest.TestCase):
             [app.name, broken.name],
         )
 
+    def test_copied_zipapp_interpreter_and_directory_share_header_limit(self):
+        path = self.root / "copy.pyz"
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("__main__.py", b"print(1)")
+        data = path.read_bytes()
+        width = struct.unpack_from("<I", data, len(data) - 10)[0]
+        line = b"#!/usr/bin/env python3\n"
+        path.write_bytes(line + data)
+        limits = Limits(header_bytes=width + len(line))
+        self.assertEqual(audit(path, limits)["coverage"], "complete")
+        for limited in (
+            replace(limits, header_bytes=limits.header_bytes - 1),
+            replace(limits, archive_bytes=path.stat().st_size - 1),
+            replace(limits, files=0),
+        ):
+            with self.subTest(limits=limited):
+                report = audit(path, limited)
+                self.assertEqual(report["members"], 0)
+                self.assertEqual(exit_status(report, "high"), 2)
+
+    def test_copied_zipapp_rejects_unexplained_offsets_and_other_prefixes(self):
+        path = self.root / "copy.pyz"
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("__main__.py", b"print(1)")
+        data = path.read_bytes()
+        line = b"#!/usr/bin/env python3\n"
+        shifted = bytearray(data)
+        struct.pack_into("<I", shifted, data.index(b"PK\x01\x02") + 42, 1)
+        earlier = bytearray(data)
+        struct.pack_into("<I", earlier, len(data) - 6, data.index(b"PK\x01\x02") + 1)
+        for target, content in (
+            (path, b"not a shebang\n" + data),
+            (path, b"#!\n" + data),
+            (path, b"#!bad\0line\n" + data),
+            (path, line + b"extra\n" + data),
+            (path, line + shifted),
+            (path, earlier),
+            (path.with_suffix(".zip"), line + data),
+        ):
+            with self.subTest(target=target, prefix=content[:30]):
+                target.write_bytes(content)
+                report = audit(target)
+                self.assertEqual(report["members"], 0)
+                self.assertTrue(report["errors"])
+                self.assertEqual(exit_status(report, "high"), 2)
+
     def test_duplicate_zip_names_keep_both_occurrences(self):
         path = self.root / "app.zip"
         with warnings.catch_warnings():

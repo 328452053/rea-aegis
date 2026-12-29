@@ -182,6 +182,35 @@ class CliTests(unittest.TestCase):
                 self.assertNotIn("originalMarker", result.stdout)
                 self.assertNotIn(payload, result.stdout)
 
+    def test_copied_zipapp_with_added_or_longer_interpreter_keeps_findings(self):
+        source = self.root / "src"
+        source.mkdir()
+        (source / "__main__.py").write_bytes(b"raise SystemExit(99)\n")
+        (source / ".env").write_bytes(b"MODE=example\n")
+        for name, previous, compressed in (
+            ("copy.pyz", None, True),
+            ("copy.PYZW", "/usr/bin/python3", False),
+        ):
+            with self.subTest(name=name):
+                original = self.root / "original.pyz"
+                copied = self.root / name
+                zipapp.create_archive(
+                    source, original, interpreter=previous, compressed=compressed
+                )
+                zipapp.create_archive(
+                    original, copied, interpreter="/usr/bin/env python3"
+                )
+                reports = []
+                for path in (original, copied):
+                    result = self.cli("audit", path, "--format", "json")
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    report = json.loads(result.stdout)
+                    self.assertEqual(report["coverage"], "complete")
+                    self.assertEqual(report["members"], 2)
+                    self.assertEqual(report.pop("artifact"), str(path))
+                    reports.append(report)
+                self.assertEqual(reports[0], reports[1])
+
     def test_zipapp_reports_packaged_environment_and_python_source(self):
         source = self.root / "app"
         source.mkdir()

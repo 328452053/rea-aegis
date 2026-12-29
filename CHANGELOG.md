@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Recognize inline source maps in webpack eval bundles so reports distinguish embedded source text from maps built without sources.
+- Audit copied Python zip applications when an added or longer interpreter line shifts the ZIP directory past its recorded offset.
 - Report the relative path and mismatched receipt fields on `verify` failures so CI can distinguish changed content, byte count and POSIX executable state.
 - Count the declared size of unpacked ASAR files in text, JSON and SARIF reports without reading external files or consuming the content budget.
 - Audit Python `.pyz` and `.pyzw` applications with the bounded ZIP reader and report partial coverage when they appear inside another artifact.
