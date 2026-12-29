@@ -219,6 +219,47 @@ class CliTests(unittest.TestCase):
                         self.assertEqual(invocation["exitCode"], code)
                         self.assertIs(invocation["executionSuccessful"], code != 2)
 
+    def test_sarif_identifies_which_error_reaches_the_cli_threshold(self):
+        (self.root / ".env").write_bytes(b"HOST=localhost")
+        (self.root / "marker.txt").write_bytes(b"-----BEGIN PRIVATE KEY-----")
+        result = self.cli(
+            "audit", self.root, "--format", "sarif", "--fail-on", "critical"
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertNotIn("BEGIN PRIVATE KEY", result.stdout)
+        run = json.loads(result.stdout)["runs"][0]
+        rows = {row["ruleId"]: row for row in run["results"]}
+        self.assertEqual(rows["environment-file"]["level"], "error")
+        self.assertEqual(rows["private-key"]["level"], "error")
+        self.assertEqual(rows["environment-file"]["properties"]["severity"], "high")
+        self.assertEqual(rows["private-key"]["properties"]["severity"], "critical")
+        self.assertIs(rows["environment-file"]["properties"]["meetsThreshold"], False)
+        self.assertIs(rows["private-key"]["properties"]["meetsThreshold"], True)
+
+    def test_sarif_keeps_threshold_matches_when_coverage_is_partial(self):
+        (self.root / "app.py").write_bytes(b"print(1)")
+        (self.root / "app.pdb").touch()
+        result = self.cli(
+            "audit",
+            self.root,
+            "--format",
+            "sarif",
+            "--fail-on",
+            "low",
+            "--max-file-bytes",
+            "0",
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        run = json.loads(result.stdout)["runs"][0]
+        rows = {row["ruleId"]: row for row in run["results"]}
+        self.assertEqual(rows["unexamined"]["level"], "note")
+        self.assertEqual(rows["source-attachment"]["level"], "note")
+        self.assertEqual(rows["unexamined"]["properties"]["severity"], "note")
+        self.assertEqual(rows["source-attachment"]["properties"]["severity"], "low")
+        self.assertIs(rows["unexamined"]["properties"]["meetsThreshold"], False)
+        self.assertIs(rows["source-attachment"]["properties"]["meetsThreshold"], True)
+        self.assertIs(rows["debug-sidecar"]["properties"]["meetsThreshold"], True)
+
     def test_incomplete_is_distinct_from_no_high_findings(self):
         path = self.root / "file"
         path.write_bytes(b"a" * 10)

@@ -58,6 +58,8 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 
 开发分支的命令行报告会记录本次生效的阈值和退出码。文本和 JSON 使用 `fail_on` 和 `exit_code`，SARIF 在 `runs[0].invocations[0]` 下使用 `properties.failOn` 和 `exitCode`。完整扫描达到阈值时，`executionSuccessful` 仍为 `true`，退出码为 1。扫描不完整时，即使已发现高风险项，退出码仍为 2。
 
+例如，使用 `--fail-on critical` 时，`high` 和 `critical` 在 SARIF 中都显示为 `error`。`runs[0].results` 中每条结果的 `properties.severity` 会保留原始级别。筛选 `properties.meetsThreshold` 为 `true` 的结果，在这个例子中就只会得到 `critical` 项。判断扫描是否完整仍需查看退出码。
+
 可参考 [CI 审计示例](../README.md#use-the-audit-as-a-ci-gate)，在保留 JSON 报告的同时把退出码传给 CI。
 
 开发分支按文件名识别 [npm pack](https://docs.npmjs.com/cli/v10/commands/npm-pack/) 生成的 `.tgz` 包以及[其他常见压缩 tar 后缀](../README.md#auditing-npm-packages)。直接审计这些文件或在目录、ZIP、ASAR 中遇到它们时，工具只在预算内读取容器字节，不解包，报告 `nested-archive`、部分覆盖和退出码 2。需要逐个检查文件时，可审计打包前的暂存目录，结果仅适用于该目录。
