@@ -240,6 +240,28 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(report["members"], 0)
         self.assertTrue(report["errors"])
 
+    def test_compressed_tar_suffixes_mark_only_archive_files_incomplete(self):
+        archives = {
+            "app.tar.gz",
+            "app.tgz",
+            "app.tar.bz2",
+            "app.tbz",
+            "app.tbz2",
+            "app.tar.xz",
+            "app.txz",
+            "app.TAR.ZST",
+            "app.tzst",
+        }
+        for name in archives | {"app.tgz.sig", "app.tar.xz.txt"}:
+            (self.root / name).touch()
+        (self.root / "folder.tgz").mkdir()
+        report = audit(self.root)
+        self.assertEqual(report["coverage"], "partial")
+        self.assertCountEqual(
+            [r["path"] for r in report["findings"] if r["rule"] == "nested-archive"],
+            archives,
+        )
+
     def test_invalid_zip_and_nested_archive_are_explicitly_incomplete(self):
         path = self.root / "bad.zip"
         path.write_bytes(b"not a zip")

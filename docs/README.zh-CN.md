@@ -60,6 +60,8 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 
 可参考 [CI 审计示例](../README.md#use-the-audit-as-a-ci-gate)，在保留 JSON 报告的同时把退出码传给 CI。
 
+开发分支按文件名识别 [npm pack](https://docs.npmjs.com/cli/v10/commands/npm-pack/) 生成的 `.tgz` 包以及[其他常见压缩 tar 后缀](../README.md#auditing-npm-packages)。直接审计这些文件或在目录、ZIP、ASAR 中遇到它们时，工具只在预算内读取容器字节，不解包，报告 `nested-archive`、部分覆盖和退出码 2。需要逐个检查文件时，可审计打包前的暂存目录，结果仅适用于该目录。
+
 完整用法、演示与支持矩阵见 [英文 README](../README.md)，实际验证范围见 [验证记录](verification.md)。
 
 ## 三条代码保护链路

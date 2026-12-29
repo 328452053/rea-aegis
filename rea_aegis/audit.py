@@ -41,8 +41,23 @@ RULES = {
     ),
     "debug-sidecar": ("medium", "Debug sidecar exposes analysis metadata."),
     "unexamined": ("note", "Member content was not fully examined."),
-    "nested-archive": ("note", "Nested archive content was not recursively inspected."),
+    "nested-archive": ("note", "Archive members were not inspected."),
 }
+# Includes standalone formats that the artifact reader treats as ordinary files.
+ARCHIVE_SUFFIXES = ZIP_SUFFIXES + (
+    ".asar",
+    ".7z",
+    ".tar",
+    ".gz",
+    ".tgz",
+    ".tar.bz2",
+    ".tbz",
+    ".tbz2",
+    ".tar.xz",
+    ".txz",
+    ".tar.zst",
+    ".tzst",
+)
 PRIVATE_KEY = re.compile(
     rb"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----"
 )
@@ -196,7 +211,7 @@ def inspect(member: Member) -> list[dict]:
         part.lower().endswith(".dsym") for part in PurePosixPath(member.path).parts
     ):
         add("debug-sidecar")
-    if name.endswith(ZIP_SUFFIXES + (".asar", ".tar", ".gz", ".7z")):
+    if name.endswith(ARCHIVE_SUFFIXES):
         add("nested-archive")
     return findings
 
