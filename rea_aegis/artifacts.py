@@ -265,16 +265,18 @@ def asar_members(path: Path, limits: Limits) -> Iterator[Member]:
                     pending.append((f"{name}/{child}".lstrip("/"), children[child]))
                 if name:
                     yield Member(name, 0, b"", "directory")
-            elif "link" in node or node.get("unpacked") is True:
-                yield Member(name, 0, b"", "symlink" if "link" in node else "external")
+            elif "link" in node:
+                yield Member(name, 0, b"", "symlink")
             else:
-                offset, length = node.get("offset"), node.get("size")
-                if (
-                    not isinstance(offset, str)
-                    or not re.fullmatch(r"[0-9]+", offset)
-                    or type(length) is not int
-                    or length < 0
-                ):
+                length = node.get("size")
+                # External files have no carrier extent to bound the declared size.
+                if type(length) is not int or not 0 <= length < 2**64:
+                    raise ArtifactError("ASAR file size is invalid")
+                if node.get("unpacked") is True:
+                    yield Member(name, length, b"", "external")
+                    continue
+                offset = node.get("offset")
+                if not isinstance(offset, str) or not re.fullmatch(r"[0-9]+", offset):
                     raise ArtifactError("ASAR file extent is invalid")
                 offset = int(offset)
                 if offset > size - base or length > size - base - offset:
