@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import shutil
@@ -149,6 +150,37 @@ class CliTests(unittest.TestCase):
                 findings = {row["rule"]: row for row in report["findings"]}
                 self.assertEqual(findings["embedded-source"]["byte_offset"], 2)
                 self.assertNotIn("internalMarker", result.stdout)
+
+    def test_webpack_eval_maps_distinguish_embedded_sources_from_nosources(self):
+        path = self.root / "bundle.js"
+        for embedded in (True, False):
+            with self.subTest(embedded=embedded):
+                data = {"version": 3, "sources": ["app.js"], "mappings": "AAAA"}
+                if embedded:
+                    data["sourcesContent"] = ["console.log('originalMarker')"]
+                payload = base64.b64encode(json.dumps(data).encode()).decode()
+                # webpack serializes the module and both comments as a JS string.
+                module = (
+                    "console.log(1);\n"
+                    "//# sourceMappingURL=data:application/json;charset=utf-8;base64,"
+                    f"{payload}\n//# sourceURL=webpack-internal:///./app.js\n"
+                )
+                bundle = f"eval({json.dumps(module)});".encode()
+                path.write_bytes(bundle)
+                result = self.cli("audit", path, "--format", "json")
+                self.assertEqual(result.returncode, int(embedded), result.stdout)
+                report = json.loads(result.stdout)
+                self.assertEqual(report["coverage"], "complete")
+                offsets = {
+                    row["rule"]: row["byte_offset"] for row in report["findings"]
+                }
+                at = bundle.index(b"# sourceMappingURL")
+                expected = {"source-map-reference": at, "source-map": at}
+                if embedded:
+                    expected["embedded-source"] = at
+                self.assertEqual(offsets, expected)
+                self.assertNotIn("originalMarker", result.stdout)
+                self.assertNotIn(payload, result.stdout)
 
     def test_zipapp_reports_packaged_environment_and_python_source(self):
         source = self.root / "app"

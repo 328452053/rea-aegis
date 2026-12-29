@@ -72,6 +72,25 @@ class AuditTests(unittest.TestCase):
         path.write_bytes(b"//# sourceMappingURL=data:application/json;base64,invalid")
         self.assertEqual(exit_status(audit(path), "high"), 2)
 
+    def test_webpack_footer_does_not_hide_invalid_base64_or_unrelated_escapes(self):
+        path = self.root / "bundle.js"
+        prefix = b"//# sourceMappingURL=data:application/json;base64,"
+        payload = base64.b64encode(source_map())
+        for suffix in (
+            rb"!\n//# sourceURL=webpack-internal:///./app.js",
+            rb"\N//# sourceURL=webpack-internal:///./app.js",
+            rb"\nnot-a-footer",
+            rb"\n//# unrelated",
+        ):
+            with self.subTest(suffix=suffix):
+                path.write_bytes(prefix + payload + suffix)
+                report = audit(path)
+                self.assertEqual(exit_status(report, "high"), 2)
+                self.assertEqual(
+                    [row["rule"] for row in report["findings"]],
+                    ["source-map-reference", "unexamined"],
+                )
+
     def test_indexed_source_maps_keep_external_sections_incomplete(self):
         indexed = json.dumps(
             {
