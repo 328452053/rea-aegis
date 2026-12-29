@@ -169,7 +169,9 @@ On the development branch, `rea-aegis audit app.asar` includes the sizes of [unp
 
 On the development branch, run `rea-aegis audit app.pyz --format json` to inspect the files packaged by [Python's zipapp](https://docs.python.org/3/library/zipapp.html). Standalone `.pyz` and `.pyzw` files use the same limits and layout checks as classic ZIP archives. The audit reads members without launching the application or extracting files to disk.
 
-If you need an interpreter line, pass `-p` when building from the source directory. Adding a shebang to a copy of an existing archive can shift the ZIP directory relative to its recorded offset. The reader reports partial coverage (exit 2) for that layout.
+For example, `python -m zipapp app.pyz -o copy.pyz -p "/usr/bin/env python3"` can add an interpreter line to an existing archive. If the ZIP directory starts later than its recorded offset, the reader checks that the adjusted first local header follows exactly one interpreter line. The line and the central directory must fit together within `--max-header-bytes`.
+
+If the directory starts earlier than recorded or the prefix cannot be verified, the audit reports partial coverage (exit 2). Rebuild from the source directory with the desired `-p` setting to generate matching offsets.
 
 If a directory, ZIP or ASAR contains a zip application, the outer audit reports `nested-archive` and exits with partial coverage (2). Audit the zip application separately to check its members.
 

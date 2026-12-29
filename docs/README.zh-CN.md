@@ -72,7 +72,9 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 
 在开发分支中，使用 `rea-aegis audit app.pyz --format json` 可逐项检查 [Python zipapp](https://docs.python.org/3/library/zipapp.html) 打包的文件。独立的 `.pyz` 和 `.pyzw` 文件沿用经典 ZIP 的格式检查和读取限额。审计不会运行应用或将文件解压到磁盘。在目录、ZIP 或 ASAR 中遇到这类文件时，外层审计会报告 `nested-archive` 和部分覆盖，退出码为 2。请单独审计应用包以检查其内容。
 
-如需指定解释器，请在从源码目录打包时使用 `-p`。复制现有应用包时再添加解释器行，可能导致 ZIP 中央目录的实际位置与记录的偏移量不一致，此时审计会报告部分覆盖并返回 2。
+例如，`python -m zipapp app.pyz -o copy.pyz -p "/usr/bin/env python3"` 可以给现有应用包的副本加上解释器行。如果 ZIP 中央目录的实际起点晚于记录的位置，审计器会核对修正偏移量后的首个本地文件头是否紧接在一行解释器声明之后。该行与中央目录合计不能超过 `--max-header-bytes`。
+
+若中央目录起点早于记录的位置，或无法核实前缀，审计器仍会报告部分覆盖并返回 2。此时可从源码目录用所需的 `-p` 参数重新打包，让记录的偏移量与实际位置一致。
 
 开发分支按文件名识别 [npm pack](https://docs.npmjs.com/cli/v10/commands/npm-pack/) 生成的 `.tgz` 包以及[其他常见压缩 tar 后缀](../README.md#auditing-npm-packages)。直接审计这些文件或在目录、ZIP、ASAR 中遇到它们时，工具只在预算内读取容器字节，不解包，报告 `nested-archive`、部分覆盖和退出码 2。需要逐个检查文件时，可审计打包前的暂存目录，结果仅适用于该目录。
 

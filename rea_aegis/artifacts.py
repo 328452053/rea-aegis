@@ -14,11 +14,11 @@ from pathlib import Path
 from typing import BinaryIO, Iterator
 
 
+ZIPAPP_SUFFIXES = (".pyz", ".pyzw")
 ZIP_SUFFIXES = (
     ".zip",
     ".whl",
-    ".pyz",
-    ".pyzw",
+    *ZIPAPP_SUFFIXES,
     ".jar",
     ".apk",
     ".aab",
@@ -125,7 +125,9 @@ def directory_members(root: Path, limits: Limits) -> Iterator[Member]:
                 yield Member(relative, info.st_size, data)
 
 
-def _zip_preflight(stream: BinaryIO, size: int, limits: Limits) -> int:
+def _zip_preflight(
+    stream: BinaryIO, size: int, limits: Limits, *, is_zipapp: bool
+) -> int:
     stream.seek(max(0, size - 65557))
     tail = stream.read(65557)
     at = tail.rfind(b"PK\x05\x06")
@@ -143,17 +145,27 @@ def _zip_preflight(stream: BinaryIO, size: int, limits: Limits) -> int:
     if count > limits.files or width > limits.header_bytes:
         raise ArtifactError("ZIP directory exceeds the entry/header limit")
     end_record = max(0, size - 65557) + at
-    if offset + width != end_record:
+    # When copying a zipapp, Python can add or lengthen the interpreter line
+    # without updating the stored directory and local file offsets.
+    start = end_record - width
+    shift = start - offset
+    if shift and (not is_zipapp or shift < 0 or not count):
         raise ArtifactError(
             "ZIP directory extent is inconsistent; prefixed/ZIP64 layouts are unsupported"
         )
     # Admit actual record framing before ZipFile allocates its member objects.
-    stream.seek(offset)
+    stream.seek(start)
     directory = stream.read(width)
+    first_local = offset
     cursor = 0
     for _ in range(count):
         if cursor + 46 > width or directory[cursor : cursor + 4] != b"PK\x01\x02":
             raise ArtifactError("ZIP directory record count or framing is invalid")
+        if shift:
+            local = struct.unpack_from("<I", directory, cursor + 42)[0]
+            if local + 30 > offset:
+                raise ArtifactError("ZIP local header exceeds the file area")
+            first_local = min(first_local, local)
         name, extra, comment_width = struct.unpack_from("<3H", directory, cursor + 28)
         cursor += 46 + name + extra + comment_width
         if cursor > width:
@@ -162,6 +174,20 @@ def _zip_preflight(stream: BinaryIO, size: int, limits: Limits) -> int:
         raise ArtifactError(
             "ZIP directory contains undeclared records or trailing data"
         )
+    if shift:
+        # ZipFile applies the same shift to each local header. The entire
+        # prefix before the first one must be exactly one interpreter line.
+        prefix_size = first_local + shift
+        if prefix_size + width > limits.header_bytes:
+            raise ArtifactError("ZIP application prefix exceeds the header limit")
+        stream.seek(0)
+        prefix = stream.read(prefix_size)
+        if (
+            not re.fullmatch(rb"#![^\0\r\n]+\n", prefix)
+            or not prefix[2:-1].strip()
+            or stream.read(4) != b"PK\x03\x04"
+        ):
+            raise ArtifactError("ZIP application interpreter line is inconsistent")
     return count
 
 
@@ -170,7 +196,9 @@ def zip_members(path: Path, limits: Limits) -> Iterator[Member]:
         size = os.fstat(stream.fileno()).st_size
         if size > limits.archive_bytes:
             raise ArtifactError("ZIP exceeds the archive byte limit")
-        count = _zip_preflight(stream, size, limits)
+        count = _zip_preflight(
+            stream, size, limits, is_zipapp=path.suffix.lower() in ZIPAPP_SUFFIXES
+        )
         stream.seek(0)
         remaining = limits.total_bytes
         with zipfile.ZipFile(stream) as archive:
