@@ -155,6 +155,12 @@ Configure your CI to retain the report on failure if the scan output can be shar
 
 On the development branch, `rea-aegis audit dist/main.js --format json` recognizes inline maps followed by webpack's escaped `sourceURL=webpack-internal:///` footer. With [`eval-source-map`](https://webpack.js.org/configuration/devtool/), check for `embedded-source` to see whether a map contains original source text. A map without source text can still trigger `source-map`. The audit reads the bundle without running it. To remove an inline map, change the build settings and rebuild. `harden --remove-source-maps` only removes separate map files.
 
+### Reviewing unread archive entries
+
+On the development branch, unpacked ASAR files and encrypted ZIP members can trigger filename rules alongside `unexamined`. For example, an entry named `config/.env.production` gets a high-severity `environment-file` finding. The name alone cannot establish what the file contains or whether an ASAR sidecar was distributed. Check the actual release files before drawing conclusions.
+
+Source filenames, debug sidecars and nested archives follow the same rule. These findings have no byte offset. Coverage stays partial and the CLI exits with code 2, even when a filename meets the configured threshold.
+
 ### Reading ASAR coverage
 
 On the development branch, `rea-aegis audit app.asar` includes the sizes of [unpacked files](https://www.electronjs.org/docs/latest/tutorial/asar-archives#adding-unpacked-files-to-asar-archives) in the declared byte total. For example, 16 packed bytes and a 1,024-byte external file give `examined_bytes=16/1040` when all packed bytes were read. The external size comes from the header. The audit never opens the sidecar, reports partial coverage and exits with code 2. Audit `app.asar.unpacked` separately to check the files you ship.

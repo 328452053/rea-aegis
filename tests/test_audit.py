@@ -392,6 +392,42 @@ class AuditTests(unittest.TestCase):
         self.assertIn("examined_bytes=3/1027", output.getvalue())
         self.assertIn("declared size 1024 B", output.getvalue())
 
+    def test_unread_archive_names_flag_unpacked_files_without_reading_sidecars(self):
+        path = self.root / "app.asar"
+        names = (
+            ".env.production",
+            ".env.example",
+            "config.ts",
+            "vendor.zip",
+            "bundle.js.map",
+        )
+        external = {"unpacked": True, "size": 1}
+        files = dict.fromkeys(names, external)
+        files["app.dSYM"] = {"files": {"Contents": {"files": {"binary": external}}}}
+        files[".env"] = {"link": "config.ts"}
+        files["empty.pdb"] = {"files": {}}
+        path.write_bytes(asar({"files": files}))
+        report = audit(path)
+        self.assertEqual(report["errors"], [])
+        self.assertEqual(exit_status(report, "high"), 2)
+        self.assertEqual(report["examined_bytes"], 0)
+        self.assertEqual(report["declared_bytes"], len(names) + 1)
+        rows = report["findings"]
+        self.assertCountEqual(
+            [r["path"] for r in rows if r["rule"] == "unexamined"],
+            [*names, "app.dSYM/Contents/binary", ".env"],
+        )
+        self.assertCountEqual(
+            [(r["path"], r["rule"]) for r in rows if r["rule"] != "unexamined"],
+            [
+                (".env.production", "environment-file"),
+                ("config.ts", "source-attachment"),
+                ("app.dSYM/Contents/binary", "debug-sidecar"),
+                ("vendor.zip", "nested-archive"),
+            ],
+        )
+        self.assertTrue(all("byte_offset" not in r for r in rows))
+
     def test_invalid_asar_unpacked_sizes_do_not_enter_totals(self):
         path = self.root / "app.asar"
         for size in (None, True, -1, "12", 1.5, 2**64):

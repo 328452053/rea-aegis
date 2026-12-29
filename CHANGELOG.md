@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Report filename findings for unpacked ASAR files and encrypted ZIP members while keeping their contents explicitly unexamined.
 - Recognize inline source maps in webpack eval bundles so reports distinguish embedded source text from maps built without sources.
 - Report the relative path and mismatched receipt fields on `verify` failures so CI can distinguish changed content, byte count and POSIX executable state.
 - Count the declared size of unpacked ASAR files in text, JSON and SARIF reports without reading external files or consuming the content budget.
