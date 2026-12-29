@@ -184,10 +184,18 @@ class HardenTests(unittest.TestCase):
                 verify(self.output)
         inventory.assert_not_called()
 
-    def test_excessively_nested_receipt_fails_as_an_artifact_error(self):
+    def test_receipt_parser_recursion_error_is_reported_as_an_artifact_error(self):
         self.harden()
-        (self.output / RECEIPT).write_bytes(b"[" * 10_000 + b"]" * 10_000)
-        with self.assertRaisesRegex(ArtifactError, "JSON nesting"):
+        with patch("rea_aegis.harden.parse_json", side_effect=RecursionError) as parse:
+            with self.assertRaisesRegex(ArtifactError, "JSON nesting") as caught:
+                verify(self.output)
+        parse.assert_called_once_with((self.output / RECEIPT).read_bytes())
+        self.assertIsInstance(caught.exception.__cause__, RecursionError)
+
+    def test_decoded_array_is_not_a_receipt(self):
+        self.harden()
+        (self.output / RECEIPT).write_bytes(b"[]")
+        with self.assertRaisesRegex(ArtifactError, "Unsupported receipt schema"):
             verify(self.output)
 
     def test_copy_failure_removes_only_new_output(self):

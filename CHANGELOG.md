@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Test receipt errors on Windows with Python 3.14 in CI, including deeply nested arrays that reach schema validation on some interpreters.
 - Detect embedded sources in inline JavaScript and CSS source maps whose data URLs contain literal asterisks.
 - Show zero-based byte offsets in text findings without printing matched values.
 - Reject reserved receipt paths and oversized receipts before copying. Account for the generated receipt in the output entry budget and verify the digest returned by hardening.
