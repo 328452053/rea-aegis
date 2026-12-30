@@ -37,6 +37,18 @@ class InvalidOmissions(ArtifactError):
         return "Every --omit must name an existing regular input file"
 
 
+class SourceMapTooLarge(ArtifactError):
+    """A candidate for automatic removal exceeds the parsing budget."""
+
+    def __init__(self, path: str, size: int, limit: int):
+        super().__init__(
+            f"Cannot classify {path} ({size} bytes) with --max-map-bytes {limit}"
+        )
+        self.path = path
+        self.size = size
+        self.limit = limit
+
+
 class ReceiptFileMismatch(ArtifactError):
     """A file in the output inventory differs from its recorded metadata."""
 
@@ -123,13 +135,35 @@ def tree_inventory(
     return sorted(paths), sorted(directories)
 
 
+def _check_source_map(path: Path, name: str, facts: dict, limit: int) -> None:
+    size = facts["bytes"]
+    if size > limit:
+        raise SourceMapTooLarge(name, size, limit)
+    # Read only the size we hashed, even when the configured budget is huge.
+    with regular_file(path) as stream:
+        if os.fstat(stream.fileno()).st_size != size:
+            raise ArtifactError(f"Input changed while classifying source map: {name}")
+        data = stream.read(size)
+    if hashlib.sha256(data).hexdigest() != facts["sha256"]:
+        raise ArtifactError(f"Input changed while classifying source map: {name}")
+    if source_map(data) is None:
+        raise ArtifactError(f"Cannot classify map for automatic removal: {name}")
+
+
 def harden(
     source: Path,
     output: Path,
     *,
     remove_maps: bool = False,
     omit: list[str] | None = None,
+    max_map_bytes: int | None = None,
 ) -> dict:
+    if max_map_bytes is None:
+        max_map_bytes = Limits().file_bytes
+    elif not remove_maps:
+        raise ArtifactError("--max-map-bytes requires --remove-source-maps")
+    elif type(max_map_bytes) is not int or max_map_bytes < 0:
+        raise ArtifactError("max_map_bytes must be a nonnegative integer")
     if not remove_maps and not omit:
         raise ArtifactError(
             "Select --remove-source-maps or at least one explicit --omit file"
@@ -162,20 +196,9 @@ def harden(
     for name in names:
         path = source / name
         facts = file_digest(path)
-        # Refuse deleting a large/uninterpretable .map based on its suffix alone.
-        is_map = False
-        if remove_maps and name.lower().endswith(".map") and name not in omitted:
-            with regular_file(path) as stream:
-                data = stream.read(Limits().file_bytes + 1)
-            if len(data) > Limits().file_bytes or source_map(data) is None:
-                raise ArtifactError(
-                    f"Cannot classify map for automatic removal: {name}"
-                )
-            if hashlib.sha256(data).hexdigest() != facts["sha256"]:
-                raise ArtifactError(
-                    f"Input changed while classifying source map: {name}"
-                )
-            is_map = True
+        is_map = remove_maps and name.lower().endswith(".map") and name not in omitted
+        if is_map:
+            _check_source_map(path, name, facts, max_map_bytes)
         before[name] = facts
         if name in omitted or is_map:
             removed.append(

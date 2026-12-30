@@ -666,6 +666,55 @@ class CliTests(unittest.TestCase):
         self.assertEqual(self.cli("audit", self.root / "missing").returncode, 2)
         self.assertEqual(self.cli("harden", self.root, self.root / "out").returncode, 2)
 
+    def test_map_budget_allows_a_large_map_only_at_a_sufficient_limit(self):
+        source, output = self.root / "dist", self.root / "copy"
+        source.mkdir()
+        (source / "app.js").write_bytes(b"console.log(42)")
+        path = source / "app.js.map"
+        data = json.dumps(
+            {"version": 3, "mappings": "", "sourcesContent": ["x" * (2 * 1024**2)]}
+        ).encode()
+        path.write_bytes(data)
+        args = ("harden", source, output, "--remove-source-maps")
+        for options, limit in (
+            ((), 2 * 1024**2),
+            (("--max-map-bytes", len(data) - 1), len(data) - 1),
+        ):
+            with self.subTest(limit=limit):
+                result = self.cli(*args, *options)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                error = json.loads(result.stderr)
+                self.assertIn("--max-map-bytes", error["error"])
+                self.assertEqual(error["path"], path.name)
+                self.assertEqual(error["map_bytes"], len(data))
+                self.assertEqual(error["max_map_bytes"], limit)
+                self.assertFalse(output.exists())
+
+        result = self.cli(*args, "--max-map-bytes", len(data))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(path.read_bytes(), data)
+        self.assertFalse((output / path.name).exists())
+        self.assertEqual((output / "app.js").read_bytes(), b"console.log(42)")
+        pin = json.loads(result.stdout)["receipt_sha256"]
+        checked = self.cli("verify", output, "--receipt-sha256", pin)
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+
+    def test_map_budget_requires_map_removal_and_cannot_admit_invalid_maps(self):
+        source, output = self.root / "dist", self.root / "copy"
+        source.mkdir()
+        (source / "lookup.map").write_bytes(b"runtime data")
+        args = ("harden", source, output, "--max-map-bytes", 4194304)
+        unused = self.cli(*args, "--omit", "lookup.map")
+        self.assertEqual(unused.returncode, 2)
+        self.assertIn(
+            "requires --remove-source-maps", json.loads(unused.stderr)["error"]
+        )
+        self.assertFalse(output.exists())
+        malformed = self.cli(*args, "--remove-source-maps")
+        self.assertEqual(malformed.returncode, 2)
+        self.assertIn("Cannot classify map", json.loads(malformed.stderr)["error"])
+        self.assertFalse(output.exists())
+
     def test_omit_accepts_native_separators_and_records_portable_paths(self):
         source = self.root / "source"
         output = self.root / "output"

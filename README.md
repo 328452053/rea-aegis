@@ -113,9 +113,15 @@ rea-aegis audit ./protected
 
 On the development branch, suppose `dist` contains `.env` and `config/local.json`. Running `rea-aegis harden dist protected --omit .env --omit config --omit debug.pdb` exits with code 2 before creating the copy. The JSON error on stderr lists `["config"]` under `invalid_omissions.directories` and `["debug.pdb"]` under `invalid_omissions.missing`. Each list is sorted and contains each path once. To omit the two existing files, use `--omit .env --omit config/local.json`.
 
-Source maps are removed only after bounded JSON interpretation; malformed or oversized map files stop automatic removal rather than being deleted solely by extension. Choosing removals is your responsibility: an application may load a `.map` or configuration file at runtime. Always run your application's tests before shipping.
+Automatic removal requires a recognizable v3 source map. A malformed or oversized map stops the operation before the copy is created. An application may load a `.map` or configuration file at runtime. Always run your application's tests before shipping.
 
 The input is unchanged. Kept files retain their exact bytes, empty directories are preserved, and POSIX executable bits are checked. `audit` and `harden` operate on file bytes. `run-native` explicitly executes an authenticated ELF payload; `gateway-serve` runs your selected server-side handler. Symlinks and special files are refused during hardening and verification.
+
+### Removing large source maps
+
+On the development branch, `harden --remove-source-maps` parses up to 2 MiB per map by default. A [webpack source map](https://webpack.js.org/configuration/devtool/) can exceed that size when it includes the original sources. If a map is too large, the command exits with code 2. The JSON error on stderr gives its relative `path`, its size in `map_bytes` and the current `max_map_bytes`.
+
+For example, to allow up to 4 MiB per map, run `rea-aegis harden dist protected --remove-source-maps --max-map-bytes 4194304`. Parsing JSON can take more memory than the file size. This option requires `--remove-source-maps` and leaves `audit` limits unchanged. Hardening still reads each file in full to compute its digest. Files explicitly selected with `--omit` skip map classification.
 
 ### Diagnosing a verification failure
 

@@ -11,7 +11,13 @@ from pathlib import Path
 from . import __version__
 from .artifacts import Limits
 from .audit import SEVERITY, audit, exit_status, sarif
-from .harden import InvalidOmissions, ReceiptFileMismatch, harden, verify
+from .harden import (
+    InvalidOmissions,
+    ReceiptFileMismatch,
+    SourceMapTooLarge,
+    harden,
+    verify,
+)
 from .protect import keygen, protect as protect_payload, run_native
 from .gateway import export_client, issue_token, serve
 from .protect import read_key
@@ -82,6 +88,12 @@ def main(argv: list[str] | None = None) -> int:
         "--remove-source-maps",
         action="store_true",
         help="Omit interpretable .map files (explicit opt-in)",
+    )
+    protect.add_argument(
+        "--max-map-bytes",
+        type=budget,
+        metavar="BYTES",
+        help=f"Per-map parsing limit for --remove-source-maps (default: {defaults.file_bytes} bytes)",
     )
     protect.add_argument(
         "--omit",
@@ -210,6 +222,7 @@ def main(argv: list[str] | None = None) -> int:
                     args.output,
                     remove_maps=args.remove_source_maps,
                     omit=args.omit,
+                    max_map_bytes=args.max_map_bytes,
                 )
                 if args.command == "harden"
                 else verify(args.directory, args.receipt_sha256)
@@ -223,6 +236,10 @@ def main(argv: list[str] | None = None) -> int:
                 "missing": error.missing,
                 "directories": error.directories,
             }
+        elif isinstance(error, SourceMapTooLarge):
+            details.update(
+                path=error.path, map_bytes=error.size, max_map_bytes=error.limit
+            )
         elif isinstance(error, ReceiptFileMismatch):
             details["path"] = error.path
             details["mismatched_fields"] = error.mismatched_fields
