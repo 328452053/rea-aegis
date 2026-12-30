@@ -10,6 +10,7 @@ import zipfile
 from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import quote_from_bytes
 
 from rea_aegis.artifacts import Limits, Member
@@ -504,6 +505,11 @@ class AuditTests(unittest.TestCase):
                 report = audit(path, limited)
                 self.assertEqual(report["members"], 0)
                 self.assertEqual(exit_status(report, "high"), 2)
+                if limited.header_bytes < limits.header_bytes:
+                    self.assertEqual(
+                        report["exceeded_limits"], {"header_bytes": width + len(line)}
+                    )
+                    self.assertIn("prefix", report["errors"][0])
 
     def test_copied_zipapp_rejects_unexplained_offsets_and_other_prefixes(self):
         path = self.root / "copy.pyz"
@@ -563,9 +569,24 @@ class AuditTests(unittest.TestCase):
         with zipfile.ZipFile(path, "w") as z:
             z.writestr("a", "")
             z.writestr("b", "")
-        report = audit(path, replace(Limits(), files=1))
+        with patch("rea_aegis.artifacts.zipfile.ZipFile") as expand:
+            report = audit(path, replace(Limits(), files=1))
+            expand.assert_not_called()
         self.assertEqual(report["members"], 0)
-        self.assertTrue(report["errors"])
+        self.assertEqual(report["exceeded_limits"], {"files": 2})
+
+    def test_zip_carrier_limit_stops_before_directory_checks(self):
+        path = self.root / "many.zip"
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("a", "")
+        with patch("rea_aegis.artifacts._zip_preflight") as preflight:
+            report = audit(path, Limits(archive_bytes=0, files=0, header_bytes=0))
+            preflight.assert_not_called()
+        self.assertEqual(
+            report["exceeded_limits"], {"archive_bytes": path.stat().st_size}
+        )
+        self.assertNotIn("--max-entries", report["errors"][0])
+        self.assertNotIn("--max-header-bytes", report["errors"][0])
 
     def test_zip_end_record_cannot_underdeclare_actual_member_count(self):
         path = self.root / "underdeclared.zip"
@@ -751,6 +772,31 @@ class AuditTests(unittest.TestCase):
                 self.assertEqual(report["coverage"], "partial")
                 self.assertEqual(report["declared_bytes"], 0)
                 self.assertTrue(report["errors"])
+
+    def test_asar_header_limit_is_distinct_from_invalid_framing(self):
+        path = self.root / "app.asar"
+        data = asar({"files": {"app.js": {"offset": "0", "size": 0}}})
+        path.write_bytes(data)
+        width = struct.unpack_from("<I", data, 12)[0]
+        self.assertEqual(
+            audit(path, Limits(header_bytes=width))["coverage"], "complete"
+        )
+        with patch("rea_aegis.artifacts.parse_json") as parse:
+            report = audit(path, Limits(header_bytes=width - 1))
+            parse.assert_not_called()
+        self.assertEqual(report["exceeded_limits"], {"header_bytes": width})
+        self.assertEqual(exit_status(report, "critical"), 2)
+        invocation = sarif(report)["runs"][0]["invocations"][0]
+        self.assertEqual(
+            invocation["properties"], {"exceededLimits": {"header_bytes": width}}
+        )
+        for bad in (data[:-1], bytes(4) + data[4:]):
+            path.write_bytes(bad)
+            report = audit(path, Limits(header_bytes=0))
+            self.assertEqual(exit_status(report, "high"), 2)
+            self.assertNotIn("exceeded_limits", report)
+            self.assertIn("invalid", report["errors"][0])
+            self.assertNotIn("--max-header-bytes", report["errors"][0])
 
     def test_asar_entry_budget_checks_children_before_traversal(self):
         path = self.root / "release.asar"

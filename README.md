@@ -149,6 +149,14 @@ On the development branch, run `rea-aegis audit examples/demo/main.js.map --max-
 
 For a short read, JSON findings include the member's `examined_bytes` and `declared_bytes`. When a budget was reached, `limited_by` lists the matching keys in `limits` (`file_bytes`, `total_bytes`, or both). SARIF uses `examinedBytes`, `declaredBytes` and `limitedBy` in the result's `properties`. Encrypted ZIP entries and external ASAR files remain unread regardless of these limits.
 
+### Diagnosing an archive scan with zero members
+
+On the development branch, `rea-aegis audit release.zip --max-entries 1 --max-header-bytes 101` can report both limits in one error. For example, a ZIP containing `a.txt` and `b.txt` with a 102-byte central directory reports `--max-entries 1 (2 entries)` and `--max-header-bytes 101 (102 bytes)`. The scan exits with code 2. No members have been examined.
+
+For these checks, compare JSON `exceeded_limits` with `limits`. In this example, `exceeded_limits` is `{"files": 2, "header_bytes": 102}`. SARIF carries the same values in `runs[0].invocations[0].properties.exceededLimits`.
+
+Only the check that stopped the scan contributes values. An oversized ZIP reports its file size under `archive_bytes` before the directory is read. A copied zipapp's prefix and directory share the header budget once the directory passes its own check. For ASAR, `header_bytes` measures the declared JSON length. Treat archive declarations as unverified and review available resources before raising limits.
+
 ### Locating an unreadable ZIP member
 
 On the development branch, if a ZIP member fails to decompress or its CRC check fails, the audit stops with partial coverage and exit code 2. Look for a label such as `zip[1]/bundle.js.map` in the text error, JSON `errors` or SARIF invocation notifications. The zero-based index identifies the second entry even if two entries share a name. Findings and byte counts cover only entries processed before the failure.

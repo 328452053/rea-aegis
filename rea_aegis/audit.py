@@ -13,7 +13,14 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote, unquote_to_bytes
 
 from . import __version__
-from .artifacts import ZIP_SUFFIXES, Limits, Member, members, parse_json
+from .artifacts import (
+    ZIP_SUFFIXES,
+    ArchiveLimitError,
+    Limits,
+    Member,
+    members,
+    parse_json,
+)
 
 SEVERITY = {"note": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 RULES = {
@@ -338,6 +345,7 @@ def inspect(
 
 def audit(path: Path, limits: Limits = Limits()) -> dict:
     findings, errors = [], []
+    exceeded = {}
     count = size = examined = 0
     try:
         for member in members(path, limits):
@@ -355,13 +363,15 @@ def audit(path: Path, limits: Limits = Limits()) -> dict:
         zipfile.BadZipFile,
     ) as error:
         errors.append(str(error))
+        if isinstance(error, ArchiveLimitError):
+            exceeded = error.exceeded
     partial = bool(errors) or any(
         row["rule"] in ("unexamined", "nested-archive") for row in findings
     )
     severity_counts = dict.fromkeys(SEVERITY, 0)
     for row in findings:
         severity_counts[row["severity"]] += 1
-    return {
+    report = {
         "schema_version": 1,
         "tool": {"name": "rea-aegis", "version": __version__},
         "artifact": str(path),
@@ -374,6 +384,9 @@ def audit(path: Path, limits: Limits = Limits()) -> dict:
         "findings": findings,
         "errors": errors,
     }
+    if exceeded:
+        report["exceeded_limits"] = exceeded
+    return report
 
 
 def _meets_threshold(row: dict, fail_on: str) -> bool:
@@ -405,6 +418,10 @@ def sarif(report: dict) -> dict:
     if "exit_code" in report:
         invocation["exitCode"] = report["exit_code"]
         invocation["properties"] = {"failOn": report["fail_on"]}
+    if "exceeded_limits" in report:
+        invocation.setdefault("properties", {})["exceededLimits"] = report[
+            "exceeded_limits"
+        ]
 
     def result_properties(row: dict) -> dict:
         # High and critical share "error", while low and note share "note".
