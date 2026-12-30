@@ -72,6 +72,24 @@ import { evaluate } from './client.mjs';
 const result = await evaluate({ quantity: 3 });
 ```
 
+### Handling client responses
+
+Clients generated on the development branch expect a successful HTTP response
+with a JSON `result` field. Values such as `null`, `false` and `0` are valid.
+A missing field or invalid JSON on a successful response rejects the call with
+an error like `Invalid gateway response (HTTP 200)`.
+
+For an HTTP error, read `error.status` to distinguish a busy gateway (503)
+from a proxy failure such as 502. The client keeps the gateway's nonempty
+JSON `error` message. For an empty response or an HTML error page it uses a
+message like `Gateway request failed (HTTP 503)` without copying the page.
+Network, timeout and stream errors propagate separately and may lack a status.
+The client makes no automatic retries.
+
+Generate a new client file to pick up this behavior. Existing exports are unchanged.
+
+### Request and service limits
+
 `POST /v1/evaluate` takes `Authorization: Bearer <capability>` and JSON with
 `nonce` (32 lowercase hex characters) and `input`. The generated client creates a
 fresh cryptographic nonce. Subjects support up to 128 Unicode characters; encoded

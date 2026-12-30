@@ -263,9 +263,21 @@ export async function evaluate(input, token = process.env.REA_AEGIS_TOKEN) {
     headers: {"Authorization": "Bearer " + token, "Content-Type": "application/json"},
     body: JSON.stringify({nonce: randomBytes(16).toString("hex"), input})
   });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "Gateway request failed");
-  return result.result;
+  let body;
+  try {
+    body = await response.json();
+  } catch (error) {
+    // An empty 503 or a proxy error page has no JSON message. Keep stream errors intact.
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  const {ok, status} = response;
+  if (ok && body && Object.hasOwn(body, "result")) return body.result;
+
+  const summary = ok ? "Invalid gateway response" : "Gateway request failed";
+  const message = !ok && typeof body?.error === "string" && body.error.trim()
+    ? body.error
+    : `${summary} (HTTP ${status})`;
+  throw Object.assign(new Error(message), {status});
 }
 """.replace("ENDPOINT", json.dumps(endpoint))
     with output.open("x", encoding="utf-8") as stream:

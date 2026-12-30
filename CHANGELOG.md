@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Preserve HTTP status in generated gateway client errors, including empty 503 responses and HTML proxy errors. Reject successful responses that lack a JSON `result` field.
 - Show which content limits stopped each partial read, including per-member byte counts in JSON and SARIF and the corresponding CLI options in text.
 - Detect private-key markers and credential candidates in source text carried by inline source maps, even when minification removes them from the bundle's executable code.
 - Report filename findings for unpacked ASAR files and encrypted ZIP members while keeping their contents explicitly unexamined.
