@@ -80,7 +80,9 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 
 使用 webpack 的 [`inline-source-map`](https://webpack.js.org/configuration/devtool/) 时，压缩时删除的注释仍可能保留在映射的 `sourcesContent` 中。开发分支会逐份检查其中的源码。即使私钥头标记只存在于编码后的源码里，`rea-aegis audit dist/main.js --fail-on critical` 在完整扫描后也会返回 1。
 
-私钥标记和凭据候选两条规则在每个文件或归档成员中各最多报告一次。若直接匹配到原始字节，报告优先给出该位置。否则，偏移量指向命中映射的 `# sourceMappingURL` 或 `@ sourceMappingURL` 起点。报告不会输出匹配值。审计不会验证凭据是否有效，也不会递归解析嵌入源码中的映射。
+在 [Windows PowerShell 5.1](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_character_encoding?view=powershell-5.1) 中，`Out-File` 默认写入 UTF-16LE 文本。开发分支的 `rea-aegis audit dist/export.txt --format json` 可以检查带字节序标记（BOM）的 UTF-16 大端和小端文本中的私钥头标记和凭据候选。`byte_offset` 从文件或归档成员开头按字节计算，包含 BOM。审计器不会猜测无 BOM 的文本是否为 UTF-16。
+
+私钥标记和凭据候选两条规则在每个文件或归档成员中各最多报告一次。报告优先给出原始字节直接命中的位置，其次是 UTF-16 文本中的位置。仅在内联映射中命中时，偏移量指向该映射的 `# sourceMappingURL` 或 `@ sourceMappingURL` 起点。报告不会输出匹配值。审计不会验证凭据是否有效，也不会递归解析嵌入源码中的映射。
 
 在开发分支中，`rea-aegis audit app.asar` 会将[包外文件](https://www.electronjs.org/docs/latest/tutorial/asar-archives#adding-unpacked-files-to-asar-archives)在包头中声明的大小计入总字节数。例如，包内 16 字节已全部读取，另有 1,024 字节存放在包外，报告会显示 `examined_bytes=16/1040`。审计不会打开包外文件，覆盖状态为部分覆盖，退出码为 2。要检查实际发布的包外文件，请单独审计 `app.asar.unpacked` 目录。
 

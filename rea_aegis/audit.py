@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import codecs
 import re
 import zipfile
 from collections.abc import Callable, Iterator
@@ -69,6 +70,11 @@ PRIVATE_KEY = re.compile(
 )
 TOKEN = re.compile(rb"\b(?:AKIA[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9]{36,255})\b")
 SENSITIVE_RULES = ((PRIVATE_KEY, "private-key"), (TOKEN, "credential-candidate"))
+# Keep the same ASCII word boundaries as the byte patterns in decoded text.
+TEXT_SENSITIVE_RULES = tuple(
+    (re.compile(pattern.pattern.decode("ascii"), re.ASCII), rule)
+    for pattern, rule in SENSITIVE_RULES
+)
 REFERENCE = re.compile(rb"[#@][ \t]*sourceMappingURL[ \t]*=")
 # A literal '*' can be part of a data URL. Only '*/' ends a CSS comment.
 # Match webpack's escaped newline and sourceURL footer literally, including case.
@@ -156,6 +162,24 @@ def filename_rules(path: PurePosixPath) -> Iterator[str]:
         yield "nested-archive"
 
 
+def _utf16_markers(data: bytes) -> Iterator[tuple[str, int]]:
+    if data.startswith(codecs.BOM_UTF16_LE):
+        encoding = "utf-16-le"
+    elif data.startswith(codecs.BOM_UTF16_BE):
+        encoding = "utf-16-be"
+    else:
+        return
+
+    # Explicit endianness keeps the BOM. Each lone surrogate occupies one
+    # code unit, as does its replacement. The read may end mid-character.
+    text = data.decode(encoding, errors="replace")
+    for expression, rule in TEXT_SENSITIVE_RULES:
+        match = expression.search(text)
+        if match:
+            # Non-BMP characters occupy two code units before the match.
+            yield rule, len(text[: match.start()].encode(encoding))
+
+
 def inspect(
     member: Member, *, limits: Limits | None = None, examined_before: int = 0
 ) -> list[dict]:
@@ -224,13 +248,17 @@ def inspect(
                 "unexamined",
                 "Map-named member could not be interpreted as a v3 source map.",
             )
-    # Prefer exact raw byte matches to locations in encoded maps.
+    # Prefer raw matches, then UTF-16 byte positions, then inline map locations.
     matched_rules: set[str] = set()
     for expression, rule in (*SENSITIVE_RULES, (REFERENCE, "source-map-reference")):
         match = expression.search(member.data)
         if match:
             # No matched values/snippets: sensitive content never enters a report.
             add(rule, offset=match.start())
+            matched_rules.add(rule)
+    for rule, offset in _utf16_markers(member.data):
+        if rule not in matched_rules:
+            add(rule, offset=offset)
             matched_rules.add(rule)
     if not name.endswith(".map"):
 

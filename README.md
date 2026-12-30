@@ -165,13 +165,17 @@ exit "$status"
 
 Configure your CI to retain the report on failure if the scan output can be shared with everyone who has access to the job. Reports include paths and filenames.
 
+### Checking Windows PowerShell exports
+
+[Windows PowerShell 5.1](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_character_encoding?view=powershell-5.1) writes UTF-16LE by default with `Out-File`. On the development branch, `rea-aegis audit dist/export.txt --format json` checks for private-key headers and credential candidates in UTF-16 text with a little- or big-endian byte order mark (BOM). The reported `byte_offset` counts from the beginning of the file or archive member, including the BOM. The audit does not guess UTF-16 without a BOM.
+
 ### Checking webpack development bundles
 
 On the development branch, `rea-aegis audit dist/main.js --format json` recognizes inline maps followed by webpack's escaped `sourceURL=webpack-internal:///` footer. With [`eval-source-map`](https://webpack.js.org/configuration/devtool/), check for `embedded-source` to see whether a map contains original source text. A map without source text can still trigger `source-map`. The audit reads the bundle without running it. To remove an inline map, change the build settings and rebuild. `harden --remove-source-maps` only removes separate map files.
 
 With [`inline-source-map`](https://webpack.js.org/configuration/devtool/), a comment removed by minification can survive in the map's `sourcesContent`. The development branch checks each embedded source for private-key markers and credential candidates. For example, `rea-aegis audit dist/main.js --fail-on critical` exits with code 1 on a complete scan if a private-key header appears only in the encoded source.
 
-Each of these rules reports at most once per member. A direct byte match takes priority. Otherwise, the reported offset points to the start of the matching map's `# sourceMappingURL` or `@ sourceMappingURL` directive. Reports omit the matched text. The audit does not validate credentials or follow maps inside embedded sources.
+Each of these rules reports at most once per member. A direct byte match takes priority, followed by a UTF-16 match. For a match found only in an inline map, the offset points to the start of the map's `# sourceMappingURL` or `@ sourceMappingURL` directive. Reports omit the matched text. The audit does not validate credentials or follow maps inside embedded sources.
 
 ### Reviewing unread archive entries
 

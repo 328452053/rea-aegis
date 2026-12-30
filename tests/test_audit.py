@@ -216,6 +216,47 @@ class AuditTests(unittest.TestCase):
             {"credential-candidate", "private-key"},
         )
 
+    def test_utf16_checks_only_complete_code_units_within_the_budget(self):
+        path = self.root / "export.txt"
+        prefix = b"\xff\xfe\x00\xd8"  # BOM and an unpaired high surrogate
+        data = prefix + "-----BEGIN PRIVATE KEY-----".encode("utf-16-le")
+        path.write_bytes(data + b"\r\x00\n\x00")
+        for limit, expected in ((len(data) - 1, []), (len(data) + 1, [len(prefix)])):
+            with self.subTest(limit=limit):
+                report = audit(path, replace(Limits(), file_bytes=limit))
+                self.assertEqual(exit_status(report, "critical"), 2)
+                self.assertEqual(report["examined_bytes"], limit)
+                rows = [r for r in report["findings"] if r["rule"] == "private-key"]
+                self.assertEqual([r["byte_offset"] for r in rows], expected)
+
+    def test_utf16_checks_require_a_bom_and_preserve_ascii_token_boundaries(self):
+        token = "ghp_" + "x" * 36
+        for text in (
+            token,
+            "\ufeffX" + token,
+            "\ufeff" + token + "_",
+            "\ufeff\u0167" + token[1:],
+        ):
+            data = text.encode("utf-16-le")
+            self.assertEqual(inspect(Member("config", len(data), data)), [])
+
+    def test_utf16_token_after_an_initial_nul_and_non_ascii_letter(self):
+        text = "\ufeff\0例ghp_" + "x" * 36
+        data = text.encode("utf-16-le")
+        rows = inspect(Member("config", len(data), data))
+        self.assertEqual(
+            [(r["rule"], r["byte_offset"]) for r in rows], [("credential-candidate", 6)]
+        )
+
+    def test_raw_match_takes_priority_over_utf16_for_the_same_rule(self):
+        header = "-----BEGIN PRIVATE KEY-----"
+        first = ("\ufeff" + header).encode("utf-16-be")
+        data = first + header.encode()
+        rows = inspect(Member("config", len(data), data))
+        self.assertEqual(
+            [(r["rule"], r["byte_offset"]) for r in rows], [("private-key", len(first))]
+        )
+
     def test_nonstandard_or_duplicate_json_is_not_admitted_as_a_map(self):
         path = self.root / "bad.map"
         for data in [
