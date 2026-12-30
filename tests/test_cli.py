@@ -232,6 +232,37 @@ class CliTests(unittest.TestCase):
                         location = row["locations"][0]["physicalLocation"]
                         self.assertEqual(location["region"]["byteOffset"], len(prefix))
 
+    def test_firefox_extension_keeps_zip_findings_and_limits(self):
+        package = self.root / "demo.xpi"
+        with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr(
+                "manifest.json", '{"manifest_version":3,"name":"Demo","version":"1.0"}'
+            )
+            for name in ("main.js", "main.js.map"):
+                archive.write(ROOT / "examples" / "demo" / name, name)
+        zipped = package.with_suffix(".zip")
+        zipped.write_bytes(package.read_bytes())
+
+        reports = []
+        for path in (package, zipped):
+            result = self.cli("audit", path, "--format", "json")
+            self.assertEqual(result.returncode, 1, result.stdout)
+            report = json.loads(result.stdout)
+            self.assertEqual(report.pop("artifact"), str(path))
+            self.assertEqual(report["members"], 3)
+            self.assertIn(
+                ("embedded-source", "zip[2]/main.js.map"),
+                [(row["rule"], row["path"]) for row in report["findings"]],
+            )
+            reports.append(report)
+        self.assertEqual(reports[0], reports[1])
+
+        limited = self.cli("audit", package, "--max-archive-bytes", "1")
+        self.assertEqual(limited.returncode, 2, limited.stdout)
+        self.assertIn("members=0", limited.stdout)
+        package.write_bytes(b"not a zip")
+        self.assertEqual(self.cli("audit", package).returncode, 2)
+
     def test_copied_zipapp_with_added_or_longer_interpreter_keeps_findings(self):
         source = self.root / "src"
         source.mkdir()

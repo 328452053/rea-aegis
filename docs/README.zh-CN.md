@@ -82,6 +82,8 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 
 在开发分支中，`rea-aegis audit app.asar` 会将[包外文件](https://www.electronjs.org/docs/latest/tutorial/asar-archives#adding-unpacked-files-to-asar-archives)在包头中声明的大小计入总字节数。例如，包内 16 字节已全部读取，另有 1,024 字节存放在包外，报告会显示 `examined_bytes=16/1040`。审计不会打开包外文件，覆盖状态为部分覆盖，退出码为 2。要检查实际发布的包外文件，请单独审计 `app.asar.unpacked` 目录。
 
+在开发分支中，运行 `rea-aegis audit extension.xpi --format json` 可逐项检查 [Firefox 扩展包](https://extensionworkshop.com/documentation/publish/package-your-extension/)。同一个包使用 `.zip` 或 `.xpi` 后缀时，检查规则和读取限额相同。例如，`zip[2]/main.js.map` 上的 `embedded-source` 表示第 3 个条目包含原始源码。目录、ZIP 或 ASAR 中的扩展包会触发 `nested-archive` 和部分覆盖（退出码 2），请单独审计扩展包。审计不会安装扩展或验证其签名。
+
 在开发分支中，使用 `rea-aegis audit app.pyz --format json` 可逐项检查 [Python zipapp](https://docs.python.org/3/library/zipapp.html) 打包的文件。独立的 `.pyz` 和 `.pyzw` 文件沿用经典 ZIP 的格式检查和读取限额。审计不会运行应用或将文件解压到磁盘。在目录、ZIP 或 ASAR 中遇到这类文件时，外层审计会报告 `nested-archive` 和部分覆盖，退出码为 2。请单独审计应用包以检查其内容。
 
 例如，`python -m zipapp app.pyz -o copy.pyz -p "/usr/bin/env python3"` 可以给现有应用包的副本加上解释器行。如果 ZIP 中央目录的实际起点晚于记录的位置，审计器会核对修正偏移量后的首个本地文件头是否紧接在一行解释器声明之后。该行与中央目录合计不能超过 `--max-header-bytes`。
