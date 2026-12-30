@@ -104,3 +104,5 @@ rea-aegis run-native ./protected/app.aegis --key-file ../operator/master.key -- 
 ```
 
 加密链路使用 Node.js 20+ 内置密码学；Linux 内存加载使用 `memfd`。服务端网关使用 Python 标准库。完整密钥交付、Electron 接入、原生运行上下文和网关部署说明见 [保护部署指南](protection.md)。
+
+开发分支的 `gateway-client` 新生成的客户端会在 HTTP 响应错误中提供 `error.status`。例如，网关返回空的 503 响应时可以直接判断状态码。成功响应必须包含 JSON 字段 `result`，其值可以是 `null`、`false` 或 `0`。网络中断或超时仍可能没有状态码。已有客户端需要重新生成到新文件，详见[响应处理说明](protection.md#handling-client-responses)。

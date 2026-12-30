@@ -626,6 +626,48 @@ class CliTests(unittest.TestCase):
             ),
         )
 
+    @unittest.skipUnless(shutil.which("node"), "Node.js required for the ESM client")
+    def test_gateway_client_distinguishes_http_errors_and_missing_results(self):
+        exported = self.cli(
+            "gateway-client",
+            "http://127.0.0.1:8765/v1/evaluate",
+            self.root / "client.mjs",
+        )
+        self.assertEqual(exported.returncode, 0, exported.stderr)
+        # Use Node's Response parser with fixed gateway and proxy responses.
+        program = """
+import assert from "node:assert/strict";
+import {evaluate} from "./client.mjs";
+
+async function rejected(status, body, message) {
+  globalThis.fetch = async () => new Response(body, {status});
+  await assert.rejects(evaluate(1, "fixture"), {name: "Error", status, message});
+}
+await rejected(503, null, "Gateway request failed (HTTP 503)");
+await rejected(502, "<html>proxy details</html>", "Gateway request failed (HTTP 502)");
+await rejected(429, '{"error":"Busy"}', "Busy");
+await rejected(500, '{"error":42}', "Gateway request failed (HTTP 500)");
+await rejected(204, null, "Invalid gateway response (HTTP 204)");
+for (const body of ["null", "{}", "[]", "invalid", '{"error":"unexpected"}']) {
+  await rejected(200, body, "Invalid gateway response (HTTP 200)");
+}
+for (const result of [null, false, 0, "", [1], {ok: true}]) {
+  globalThis.fetch = async () => new Response(JSON.stringify({result}));
+  assert.deepEqual(await evaluate(1, "fixture"), result);
+}
+const failure = new TypeError("stream interrupted");
+globalThis.fetch = async () => ({json: async () => { throw failure; }});
+await assert.rejects(evaluate(1, "fixture"), error => error === failure);
+"""
+        result = subprocess.run(
+            [shutil.which("node"), "--input-type=module", "-e", program],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_operator_key_capability_and_client_cli_workflow(self):
         from rea_aegis.gateway import verify_token
         from rea_aegis.protect import read_key
