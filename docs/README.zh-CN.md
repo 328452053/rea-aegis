@@ -25,6 +25,10 @@ rea-aegis verify ./protected --receipt-sha256 从可信外部位置记录的摘�
 
 `--omit` 需要指定相对于输入目录的现有文件路径，不支持通配符。在 Windows 上，`--omit config\local.txt` 和 `--omit config/local.txt` 指向同一文件，回执统一使用 `/`。移除 source map 同样需要显式选择，无法解释或超过读取限制的 `.map` 会拒绝自动删除。
 
+在开发分支中，`harden --remove-source-maps` 对单个映射文件的默认解析上限为 2 MiB。[webpack 生成的映射](https://webpack.js.org/configuration/devtool/)包含原始源码时可能超过这个上限。命令会在创建副本前返回 2，标准错误流中的 JSON 会给出相对路径 `path`、文件字节数 `map_bytes` 和当前上限 `max_map_bytes`。
+
+例如，运行 `rea-aegis harden dist protected --remove-source-maps --max-map-bytes 4194304` 可把单个映射的上限调到 4 MiB。解析 JSON 需要的内存可能超过文件大小，请根据构建机器的可用内存选择上限。此选项必须与 `--remove-source-maps` 一起使用，不改变 `audit` 的限制。计算摘要时仍会分块读取整个文件。用 `--omit` 明确指定的文件会跳过映射识别。
+
 假设 `dist` 中有 `.env` 和 `config/local.json` 两个文件。在开发分支运行 `rea-aegis harden dist protected --omit .env --omit config --omit debug.pdb` 时，命令会在创建副本前以退出码 2 停止。标准错误流中的 JSON 会把 `config` 列在 `invalid_omissions.directories` 下，把 `debug.pdb` 列在 `invalid_omissions.missing` 下。两个列表分别去重并排序。要排除现有的两个文件，请使用 `--omit .env --omit config/local.json`。
 
 保留的文件字节不变，空目录会保留。回执记录文件清单与 SHA-256，但不是数字签名；如果攻击者能替换产物和回执，就能同时重新计算二者，因此需要把回执摘要保存在可信外部位置。验证结果不等于应用运行行为证明。所有者、ACL、扩展属性、硬链接关系、时间戳及特殊权限位不保留，目录使用新建权限；发布前仍需运行自己的应用与安装测试。

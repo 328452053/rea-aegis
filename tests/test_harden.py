@@ -114,6 +114,38 @@ class HardenTests(unittest.TestCase):
             self.harden()
         self.assertFalse(self.output.exists())
 
+    def test_map_budget_must_be_a_nonnegative_integer(self):
+        for value in (True, -1, 3.5, "3"):
+            with (
+                self.subTest(value=value),
+                self.assertRaisesRegex(ArtifactError, "max_map_bytes"),
+            ):
+                harden(self.source, self.output, remove_maps=True, max_map_bytes=value)
+            self.assertFalse(self.output.exists())
+
+    def test_map_budget_skips_explicit_omissions_and_rejects_before_parsing(self):
+        with patch("rea_aegis.harden.source_map") as parse:
+            with self.assertRaisesRegex(ArtifactError, "--max-map-bytes"):
+                harden(self.source, self.output, remove_maps=True, max_map_bytes=0)
+            self.assertFalse(self.output.exists())
+            harden(
+                self.source,
+                self.output,
+                remove_maps=True,
+                max_map_bytes=0,
+                omit=["main.js.map"],
+            )
+            parse.assert_not_called()
+        receipt = json.loads((self.output / RECEIPT).read_bytes())
+        self.assertEqual(receipt["removed"][0]["reason"], "explicit-omit")
+
+    def test_map_budget_does_not_determine_read_allocation_or_receipt(self):
+        first = self.harden()
+        second = harden(
+            self.source, self.root / "other", remove_maps=True, max_map_bytes=10**30
+        )
+        self.assertEqual(first["receipt_sha256"], second["receipt_sha256"])
+
     def test_reproducible_receipt_without_ambient_paths_or_timestamps(self):
         first = self.harden()
         other = self.root / "other"
@@ -256,8 +288,6 @@ class HardenTests(unittest.TestCase):
     def test_source_map_changed_after_hash_is_not_silently_removed(self):
         from rea_aegis.harden import file_digest
 
-        changed = False
-
         def replace_after_hash(path, destination=None):
             nonlocal changed
             result = file_digest(path, destination)
@@ -266,10 +296,19 @@ class HardenTests(unittest.TestCase):
                 path.write_text(json.dumps({"version": 3, "mappings": "AAAA"}))
             return result
 
-        with patch("rea_aegis.harden.file_digest", side_effect=replace_after_hash):
-            with self.assertRaisesRegex(ArtifactError, "changed while classifying"):
+        # The replacement grows the first map and preserves the second's size.
+        for original in ("", "CAAA"):
+            changed = False
+            (self.source / "main.js.map").write_text(
+                json.dumps({"version": 3, "mappings": original})
+            )
+            with (
+                self.subTest(original=original),
+                patch("rea_aegis.harden.file_digest", side_effect=replace_after_hash),
+                self.assertRaisesRegex(ArtifactError, "changed while classifying"),
+            ):
                 self.harden()
-        self.assertFalse(self.output.exists())
+            self.assertFalse(self.output.exists())
 
     @unittest.skipIf(os.name == "nt", "POSIX executable mode")
     def test_executable_mode_is_preserved_and_checked(self):

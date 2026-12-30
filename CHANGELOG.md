@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Let `harden --remove-source-maps` parse larger maps with an explicit `--max-map-bytes` limit. The default remains 2 MiB per map. Errors identify the oversized file and both byte counts.
 - Detect private-key headers and credential candidates in UTF-16 files with a byte order mark, including Windows PowerShell exports. Report offsets in the original bytes.
 - Report missing paths and directories separately in `harden` errors when one or more `--omit` arguments fail to match input files.
 - Load gateway handlers as Python modules for the server lifetime so dataclasses with postponed annotations and runtime type hints work. Missing or non-callable handler names produce a JSON error and exit code 2.
