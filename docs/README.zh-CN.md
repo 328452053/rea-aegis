@@ -62,6 +62,10 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 
 例如，使用 `--fail-on critical` 时，`high` 和 `critical` 在 SARIF 中都显示为 `error`。`runs[0].results` 中每条结果的 `properties.severity` 会保留原始级别。筛选 `properties.meetsThreshold` 为 `true` 的结果，在这个例子中就只会得到 `critical` 项。判断扫描是否完整仍需查看退出码。
 
+在开发分支中，运行 `rea-aegis audit examples/demo/main.js.map --max-file-bytes 64`，`unexamined` 提示会指出触发了单文件读取上限。把参数换成 `--max-total-bytes 64` 后，同样只读取 64 字节，提示会指出触发了总读取上限。两项同时达到时会列出两项，三种情况的退出码均为 2。
+
+文件未读完时，JSON 会在对应条目中记录该文件的 `examined_bytes` 和 `declared_bytes`。若触发读取上限，`limited_by` 会列出 `limits` 中对应的 `file_bytes`、`total_bytes` 或两者。SARIF 在每条结果的 `properties` 中使用 `examinedBytes`、`declaredBytes` 和 `limitedBy`。调整这些上限无法读取 ZIP 加密条目或 ASAR 包外文件。
+
 可参考 [CI 审计示例](../README.md#use-the-audit-as-a-ci-gate)，在保留 JSON 报告的同时把退出码传给 CI。
 
 在开发分支中，审计器会根据 ASAR 包外文件和 ZIP 加密条目的名称提示环境配置、源码、调试文件和嵌套归档。例如，`config/.env.production` 会同时标为高严重度的 `environment-file` 和 `unexamined`。这类提示没有字节偏移量，无法确认文件内容或包外文件是否随应用发布，请核对实际交付的文件。覆盖状态仍为部分覆盖，退出码为 2。

@@ -158,7 +158,9 @@ def filename_rules(path: PurePosixPath) -> Iterator[str]:
         yield "nested-archive"
 
 
-def inspect(member: Member) -> list[dict]:
+def inspect(
+    member: Member, *, limits: Limits | None = None, examined_before: int = 0
+) -> list[dict]:
     findings = []
 
     def add(rule: str, detail: str | None = None, offset: int | None = None):
@@ -172,6 +174,7 @@ def inspect(member: Member) -> list[dict]:
         if offset is not None:
             row["byte_offset"] = offset
         findings.append(row)
+        return row
 
     if member.kind == "directory":
         return findings
@@ -188,11 +191,23 @@ def inspect(member: Member) -> list[dict]:
             for rule in filename_rules(path):
                 add(rule, f"{FILENAME_DESCRIPTIONS[rule]} Contents were not read.")
         return findings
-    if len(member.data) != member.size:
-        add(
-            "unexamined",
-            f"Only {len(member.data)} of {member.size} bytes were examined.",
-        )
+    read = len(member.data)
+    if read != member.size:
+        message = f"Only {read} of {member.size} bytes were examined."
+        limited_by = []
+        # A short read need not have reached either configured limit.
+        if limits is not None and read < member.size:
+            if read == limits.file_bytes:
+                limited_by.append("file_bytes")
+            if examined_before + read == limits.total_bytes:
+                limited_by.append("total_bytes")
+        if limited_by:
+            options = ("--max-" + key.replace("_", "-") for key in limited_by)
+            message += " Reached " + " and ".join(options) + "."
+        row = add("unexamined", message)
+        row.update(examined_bytes=read, declared_bytes=member.size)
+        if limited_by:
+            row["limited_by"] = limited_by
     name = path.name.lower()
     if name.endswith(".map"):
         parsed = source_map(member.data)
@@ -269,8 +284,9 @@ def audit(path: Path, limits: Limits = Limits()) -> dict:
         for member in members(path, limits):
             count += 1
             size += member.size
+            before = examined
             examined += len(member.data)
-            findings.extend(inspect(member))
+            findings.extend(inspect(member, limits=limits, examined_before=before))
     except (
         OSError,
         ValueError,
@@ -338,6 +354,11 @@ def sarif(report: dict) -> dict:
         properties = {"severity": row["severity"]}
         if "fail_on" in report:
             properties["meetsThreshold"] = _meets_threshold(row, report["fail_on"])
+        if "examined_bytes" in row:
+            properties["examinedBytes"] = row["examined_bytes"]
+            properties["declaredBytes"] = row["declared_bytes"]
+        if "limited_by" in row:
+            properties["limitedBy"] = row["limited_by"]
         return properties
 
     return {
