@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Report partial audit coverage for Brotli (`.br`) and Zstandard (`.zst`) assets, including precompressed copies shipped alongside uncompressed files.
 - Audit standalone Firefox `.xpi` extensions with the bounded ZIP reader. Nested extensions now report partial coverage.
 - Keep partial audit reports and return exit code 2 when Zstandard decompression fails on Python 3.14. ZIP read errors identify the member by ordinal and name.
 - Preserve HTTP status in generated gateway client errors, including empty 503 responses and HTML proxy errors. Reject successful responses that lack a JSON `result` field.

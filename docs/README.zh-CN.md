@@ -90,6 +90,8 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 
 若中央目录起点早于记录的位置，或无法核实前缀，审计器仍会报告部分覆盖并返回 2。此时可从源码目录用所需的 `-p` 参数重新打包，让记录的偏移量与实际位置一致。
 
+在 [Caddy 的 `file_server` 中启用 `precompressed`](https://caddyserver.com/docs/caddyfile/directives/file_server) 后，客户端请求 `bundle.js` 时可能收到 `bundle.js.br` 或 `bundle.js.zst`。即使重新构建的脚本已移除内联源码映射，旧压缩副本中也可能仍有源码。开发分支中的 `rea-aegis audit dist` 会按文件名标记 `.br`、`.zst` 和 `.gz` 文件，报告 `nested-archive` 和部分覆盖，退出码为 2。审计这些副本时只统计限额内读取的压缩数据。工具不会解压或比对副本，请分别解压实际发布的各个版本并审计其内容。
+
 开发分支按文件名识别 [npm pack](https://docs.npmjs.com/cli/v10/commands/npm-pack/) 生成的 `.tgz` 包以及[其他常见压缩 tar 后缀](../README.md#auditing-npm-packages)。直接审计这些文件或在目录、ZIP、ASAR 中遇到它们时，工具只在预算内读取容器字节，不解包，报告 `nested-archive`、部分覆盖和退出码 2。需要逐个检查文件时，可审计打包前的暂存目录，结果仅适用于该目录。
 
 完整用法、演示与支持矩阵见 [英文 README](../README.md)，实际验证范围见 [验证记录](verification.md)。

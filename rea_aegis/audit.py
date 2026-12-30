@@ -47,21 +47,21 @@ FILENAME_DESCRIPTIONS = {
     "environment-file": "Filename suggests an environment file.",
     "source-attachment": "Filename suggests a source file.",
     "debug-sidecar": "Path suggests a debug sidecar.",
-    "nested-archive": "Filename suggests a nested archive.",
+    "nested-archive": "Filename suggests an archive or compressed file.",
 }
 # Includes standalone formats that the artifact reader treats as ordinary files.
+COMPRESSED_ASSET_SUFFIXES = (".br", ".gz", ".zst")
 ARCHIVE_SUFFIXES = ZIP_SUFFIXES + (
+    *COMPRESSED_ASSET_SUFFIXES,
     ".asar",
     ".7z",
     ".tar",
-    ".gz",
     ".tgz",
     ".tar.bz2",
     ".tbz",
     ".tbz2",
     ".tar.xz",
     ".txz",
-    ".tar.zst",
     ".tzst",
 )
 PRIVATE_KEY = re.compile(
@@ -271,7 +271,13 @@ def inspect(
                         "Indexed source map references unread external sections.",
                     )
     for rule in filename_rules(path):
-        add(rule)
+        if rule == "nested-archive" and name.endswith(COMPRESSED_ASSET_SUFFIXES):
+            add(
+                rule,
+                "Filename suggests compression. Decompressed content was not inspected.",
+            )
+        else:
+            add(rule)
     return findings
 
 
