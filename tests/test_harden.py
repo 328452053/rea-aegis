@@ -7,7 +7,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 from rea_aegis.artifacts import ArtifactError, Limits
-from rea_aegis.harden import RECEIPT, ReceiptFileMismatch, canonical, harden, verify
+from rea_aegis.harden import (
+    RECEIPT,
+    InvalidOmissions,
+    ReceiptFileMismatch,
+    canonical,
+    harden,
+    verify,
+)
 
 
 class HardenTests(unittest.TestCase):
@@ -41,6 +48,26 @@ class HardenTests(unittest.TestCase):
         result = harden(self.source, self.output, omit=[".env"])
         self.assertEqual(result["removed_files"], 1)
         self.assertTrue((self.output / "main.js.map").exists())
+
+    def test_invalid_omissions_stop_before_hashing_and_preserve_existing_output(self):
+        (self.source / "assets").mkdir()
+        self.output.mkdir()
+        sentinel = self.output / "existing"
+        sentinel.write_bytes(b"untouched")
+        for name, missing, directories in (
+            ("*.map", ("*.map",), ()),
+            ("assets", (), ("assets",)),
+        ):
+            with (
+                self.subTest(name=name),
+                patch("rea_aegis.harden.file_digest") as digest,
+            ):
+                with self.assertRaises(InvalidOmissions) as caught:
+                    harden(self.source, self.output, remove_maps=True, omit=[name])
+                digest.assert_not_called()
+                self.assertEqual(caught.exception.missing, missing)
+                self.assertEqual(caught.exception.directories, directories)
+                self.assertEqual(sentinel.read_bytes(), b"untouched")
 
     def test_empty_directories_are_preserved_and_verified(self):
         (self.source / "cache" / "empty").mkdir(parents=True)

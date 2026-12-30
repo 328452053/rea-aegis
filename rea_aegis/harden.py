@@ -25,6 +25,18 @@ RECEIPT_LIMIT = 4 * 1024 * 1024
 SHA256_HEX = re.compile(r"[0-9a-fA-F]{64}")
 
 
+class InvalidOmissions(ArtifactError):
+    """Portable --omit paths that did not match regular input files."""
+
+    def __init__(self, missing: tuple[str, ...], directories: tuple[str, ...]):
+        super().__init__(missing, directories)
+        self.missing = missing
+        self.directories = directories
+
+    def __str__(self) -> str:
+        return "Every --omit must name an existing regular input file"
+
+
 class ReceiptFileMismatch(ArtifactError):
     """A file in the output inventory differs from its recorded metadata."""
 
@@ -139,8 +151,13 @@ def harden(
             "Input already uses the reserved receipt path; use the original release directory"
         )
     omitted = {safe_relative(name) for name in (omit or [])}
-    if not omitted.issubset(names):
-        raise ArtifactError("Every --omit must name an existing regular input file")
+    unmatched = omitted.difference(names)
+    if unmatched:
+        directory_paths = unmatched.intersection(directories)
+        raise InvalidOmissions(
+            missing=tuple(sorted(unmatched - directory_paths)),
+            directories=tuple(sorted(directory_paths)),
+        )
     removed, kept, before = [], [], {}
     for name in names:
         path = source / name

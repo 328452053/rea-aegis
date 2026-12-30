@@ -661,6 +661,40 @@ class CliTests(unittest.TestCase):
         checked = self.cli("verify", output, "--receipt-sha256", digest)
         self.assertEqual(checked.returncode, 0, checked.stderr)
 
+    def test_omit_reports_all_missing_files_and_directories_before_copying(self):
+        source, output = self.root / "dist", self.root / "protected"
+        (source / "config").mkdir(parents=True)
+        (source / "config/local.json").write_bytes(b"private-value")
+        (source / "main.js").write_bytes(b"keep")
+        result = self.cli(
+            "harden",
+            source,
+            output,
+            "--omit",
+            "debug.pdb",
+            "--omit",
+            "config/local.json",
+            "--omit",
+            "config",
+            "--omit",
+            Path("config") / "old.json",
+            "--omit",
+            "config/old.json",
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, "")
+        details = json.loads(result.stderr)
+        self.assertIs(details["ok"], False)
+        self.assertIn("--omit", details["error"])
+        self.assertEqual(
+            details["invalid_omissions"],
+            {"missing": ["config/old.json", "debug.pdb"], "directories": ["config"]},
+        )
+        for value in ("private-value", "local.json", "main.js"):
+            self.assertNotIn(value, result.stderr)
+        self.assertFalse(output.exists())
+        self.assertEqual((source / "config/local.json").read_bytes(), b"private-value")
+
     def test_omit_rejects_ambiguous_paths_before_copying(self):
         source = self.root / "source"
         output = self.root / "output"
@@ -679,6 +713,7 @@ class CliTests(unittest.TestCase):
                 result = self.cli("harden", source, output, "--omit", name)
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertIn("Not a portable relative file path", result.stderr)
+                self.assertNotIn("invalid_omissions", json.loads(result.stderr))
                 self.assertFalse(output.exists())
 
     def test_verify_identifies_changed_file_fields_without_printing_values(self):

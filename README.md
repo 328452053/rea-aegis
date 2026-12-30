@@ -111,6 +111,8 @@ rea-aegis audit ./protected
 
 `--omit` accepts exact, existing file paths relative to the input. It does not expand globs. On Windows, `--omit config\local.txt` and `--omit config/local.txt` select the same file. Receipts always use `/`.
 
+On the development branch, suppose `dist` contains `.env` and `config/local.json`. Running `rea-aegis harden dist protected --omit .env --omit config --omit debug.pdb` exits with code 2 before creating the copy. The JSON error on stderr lists `["config"]` under `invalid_omissions.directories` and `["debug.pdb"]` under `invalid_omissions.missing`. Each list is sorted and contains each path once. To omit the two existing files, use `--omit .env --omit config/local.json`.
+
 Source maps are removed only after bounded JSON interpretation; malformed or oversized map files stop automatic removal rather than being deleted solely by extension. Choosing removals is your responsibility: an application may load a `.map` or configuration file at runtime. Always run your application's tests before shipping.
 
 The input is unchanged. Kept files retain their exact bytes, empty directories are preserved, and POSIX executable bits are checked. `audit` and `harden` operate on file bytes. `run-native` explicitly executes an authenticated ELF payload; `gateway-serve` runs your selected server-side handler. Symlinks and special files are refused during hardening and verification.
