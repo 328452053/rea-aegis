@@ -181,6 +181,12 @@ Source filenames, debug sidecars and nested archives follow the same rule. These
 
 On the development branch, `rea-aegis audit app.asar` includes the sizes of [unpacked files](https://www.electronjs.org/docs/latest/tutorial/asar-archives#adding-unpacked-files-to-asar-archives) in the declared byte total. For example, 16 packed bytes and a 1,024-byte external file give `examined_bytes=16/1040` when all packed bytes were read. The external size comes from the header. The audit never opens the sidecar, reports partial coverage and exits with code 2. Audit `app.asar.unpacked` separately to check the files you ship.
 
+### Auditing Firefox extensions
+
+On the development branch, run `rea-aegis audit extension.xpi --format json` to inspect a [packaged Firefox extension](https://extensionworkshop.com/documentation/publish/package-your-extension/). The same package under a `.zip` or `.xpi` name gets the same ZIP checks and limits. For example, an `embedded-source` finding at `zip[2]/main.js.map` means the third entry contains original source text.
+
+If the extension is inside a release directory, ZIP or ASAR, the outer audit reports `nested-archive` and exits with partial coverage (2). Audit the extension separately to inspect its members. The audit does not install the extension or verify its signature.
+
 ### Auditing Python zip applications
 
 On the development branch, run `rea-aegis audit app.pyz --format json` to inspect the files packaged by [Python's zipapp](https://docs.python.org/3/library/zipapp.html). Standalone `.pyz` and `.pyzw` files use the same limits and layout checks as classic ZIP archives. The audit reads members without launching the application or extracting files to disk.

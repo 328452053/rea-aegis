@@ -318,7 +318,8 @@ class AuditTests(unittest.TestCase):
         self.assertEqual([r["path"] for r in rows], [".env"])
 
     def test_zip_based_release_packages_use_the_bounded_zip_reader(self):
-        for suffix in (".whl", ".jar", ".apk", ".aab", ".vsix", ".nupkg"):
+        suffixes = (".whl", ".jar", ".apk", ".aab", ".vsix", ".nupkg", ".XPI")
+        for suffix in suffixes:
             with self.subTest(suffix=suffix):
                 package = self.root / ("release" + suffix)
                 with zipfile.ZipFile(
@@ -338,8 +339,9 @@ class AuditTests(unittest.TestCase):
                 )
         report = audit(self.root)
         self.assertEqual(report["coverage"], "partial")
-        self.assertTrue(
-            all(row["rule"] == "nested-archive" for row in report["findings"])
+        self.assertCountEqual(
+            [(row["rule"], row["path"]) for row in report["findings"]],
+            [("nested-archive", "release" + suffix) for suffix in suffixes],
         )
 
     def test_zipapps_respect_archive_limits_and_nested_coverage(self):
