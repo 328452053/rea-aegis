@@ -66,6 +66,10 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 
 文件未读完时，JSON 会在对应条目中记录该文件的 `examined_bytes` 和 `declared_bytes`。若触发读取上限，`limited_by` 会列出 `limits` 中对应的 `file_bytes`、`total_bytes` 或两者。SARIF 在每条结果的 `properties` 中使用 `examinedBytes`、`declaredBytes` 和 `limitedBy`。调整这些上限无法读取 ZIP 加密条目或 ASAR 包外文件。
 
+在开发分支中，如果 ZIP 成员解压或 CRC 校验失败，审计会停止，报告部分覆盖并返回 2。文本错误、JSON 的 `errors` 和 SARIF 的调用通知会标出出错的成员。例如，`zip[1]/bundle.js.map` 代表第 2 项，序号从 0 开始，可区分同名条目。报告只保留出错前已处理条目的发现和字节统计。
+
+检查使用 [Zstandard 压缩的 ZIP 成员](https://docs.python.org/3.14/library/zipfile.html#zipfile.ZIP_ZSTANDARD)时，请使用包含可选模块 [`compression.zstd`](https://docs.python.org/3.14/library/compression.zstd.html) 的 Python 3.14 或更高版本。运行环境不支持对应的压缩方法时，完好的归档也可能只能部分扫描。
+
 可参考 [CI 审计示例](../README.md#use-the-audit-as-a-ci-gate)，在保留 JSON 报告的同时把退出码传给 CI。
 
 在开发分支中，审计器会根据 ASAR 包外文件和 ZIP 加密条目的名称提示环境配置、源码、调试文件和嵌套归档。例如，`config/.env.production` 会同时标为高严重度的 `environment-file` 和 `unexamined`。这类提示没有字节偏移量，无法确认文件内容或包外文件是否随应用发布，请核对实际交付的文件。覆盖状态仍为部分覆盖，退出码为 2。
