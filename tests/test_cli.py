@@ -782,6 +782,22 @@ await assert.rejects(evaluate(1, "fixture"), error => error === failure);
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_gateway_serve_reports_missing_or_noncallable_handler_as_json(self):
+        key, handler = self.root / "master.key", self.root / "policy.py"
+        self.assertEqual(self.cli("keygen", key).returncode, 0)
+        handler.write_text('price = "private-value"\n', encoding="utf-8")
+        for name in ("missing", "price"):
+            with self.subTest(name=name):
+                result = self.cli(
+                    "gateway-serve", "--key-file", key, "--handler", f"{handler}:{name}"
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                details = json.loads(result.stderr)
+                self.assertIs(details["ok"], False)
+                self.assertIn(repr(name), details["error"])
+                self.assertNotIn("private-value", result.stderr)
+
     def test_operator_key_capability_and_client_cli_workflow(self):
         from rea_aegis.gateway import verify_token
         from rea_aegis.protect import read_key
