@@ -126,6 +126,31 @@ class CliTests(unittest.TestCase):
         self.assertIn('"release.txt" (byte 3)', result.stdout)
         self.assertNotIn(marker, result.stdout)
 
+    def test_utf16_markers_reach_threshold_at_original_byte_offsets(self):
+        path = self.root / "export.txt"
+        header = "-----BEGIN PRIVATE KEY-----"
+        token = "ghp_" + "x" * 36
+        text = f"\ufeff例🚀\r\n{header}\r\nid={token}\r\n"
+        for encoding in ("utf-16-le", "utf-16-be"):
+            with self.subTest(encoding=encoding):
+                data = text.encode(encoding)
+                path.write_bytes(data)
+                result = self.cli(
+                    "audit", path, "--fail-on", "critical", "--format", "json"
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertNotIn(header, result.stdout)
+                self.assertNotIn(token, result.stdout)
+                report = json.loads(result.stdout)
+                self.assertEqual(report["coverage"], "complete")
+                self.assertCountEqual(
+                    [(r["rule"], r["byte_offset"]) for r in report["findings"]],
+                    [
+                        ("private-key", data.index(header.encode(encoding))),
+                        ("credential-candidate", data.index(token.encode(encoding))),
+                    ],
+                )
+
     def test_inline_map_keeps_literal_asterisks_in_js_and_css(self):
         source_map = {
             "version": 3,
