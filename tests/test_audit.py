@@ -12,8 +12,8 @@ from dataclasses import replace
 from pathlib import Path
 from urllib.parse import quote_from_bytes
 
-from rea_aegis.artifacts import Limits
-from rea_aegis.audit import audit, exit_status, sarif
+from rea_aegis.artifacts import Limits, Member
+from rea_aegis.audit import audit, exit_status, inspect, sarif
 from rea_aegis.cli import main
 
 
@@ -266,6 +266,48 @@ class AuditTests(unittest.TestCase):
         report = audit(self.root, replace(Limits(), total_bytes=25))
         self.assertEqual(report["examined_bytes"], 25)
         self.assertEqual(report["coverage"], "partial")
+
+    def test_short_read_below_both_limits_does_not_blame_a_budget(self):
+        member = Member("short.js", 20, b"abc")
+        (row,) = inspect(member, limits=Limits(file_bytes=5, total_bytes=8))
+        self.assertEqual(row["examined_bytes"], 3)
+        self.assertEqual(row["declared_bytes"], 20)
+        self.assertNotIn("limited_by", row)
+        self.assertNotIn("--max-", row["message"])
+        self.assertEqual(inspect(member), [row])
+
+    def test_zip_read_limits_apply_only_to_truncated_members(self):
+        path = self.root / "app.zip"
+        with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("full", b"123")
+            archive.writestr(".env", b"4567")
+            archive.writestr("empty", b"")
+        report = audit(path, Limits(file_bytes=3, total_bytes=3))
+        self.assertEqual(exit_status(report, "critical"), 2)
+        truncated, environment = report["findings"]
+        self.assertEqual(truncated["path"], "zip[1]/.env")
+        self.assertEqual(truncated["limited_by"], ["total_bytes"])
+        self.assertEqual(truncated["examined_bytes"], 0)
+        self.assertEqual(truncated["declared_bytes"], 4)
+        self.assertNotIn("limited_by", environment)
+        self.assertEqual(environment["rule"], "environment-file")
+
+    def test_read_limits_exclude_external_asar_and_map_interpretation_errors(self):
+        path = self.root / "app.asar"
+        files = {
+            "outside": {"unpacked": True, "size": 100},
+            "app.js.map": {"offset": "0", "size": 3},
+        }
+        path.write_bytes(asar({"files": files}, b"bad"))
+        report = audit(path, Limits(file_bytes=0, total_bytes=0))
+        external, truncated, invalid = report["findings"]
+        self.assertEqual(truncated["limited_by"], ["file_bytes", "total_bytes"])
+        for row in (external, invalid):
+            self.assertNotIn("limited_by", row)
+            self.assertNotIn("examined_bytes", row)
+        report = audit(path, Limits(file_bytes=2, total_bytes=3))
+        self.assertEqual(report["findings"][1]["limited_by"], ["file_bytes"])
+        self.assertEqual(report["examined_bytes"], 2)
 
     def test_hidden_environment_file_is_not_ignored(self):
         (self.root / ".env").write_text("HOST=localhost\n")

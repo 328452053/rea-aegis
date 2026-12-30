@@ -439,6 +439,47 @@ class CliTests(unittest.TestCase):
         self.assertIs(rows["source-attachment"]["properties"]["meetsThreshold"], True)
         self.assertIs(rows["debug-sidecar"]["properties"]["meetsThreshold"], True)
 
+    def test_truncated_members_report_the_limiting_budgets_in_all_formats(self):
+        for name in ("a.js", "b.js", "c.js"):
+            (self.root / name).write_bytes(b"123456")
+        options = ("--max-file-bytes", "4", "--max-total-bytes", "8")
+        expected = [
+            (4, ["file_bytes"]),
+            (4, ["file_bytes", "total_bytes"]),
+            (0, ["total_bytes"]),
+        ]
+        for fmt in ("text", "json", "sarif"):
+            with self.subTest(fmt=fmt):
+                result = self.cli("audit", self.root, *options, "--format", fmt)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                if fmt == "text":
+                    rows = result.stdout.splitlines()[1:]
+                    self.assertEqual(len(rows), 3)
+                    for line, (read, limits) in zip(rows, expected):
+                        self.assertIn(f"Only {read} of 6 bytes", line)
+                        self.assertEqual(
+                            "--max-file-bytes" in line, "file_bytes" in limits
+                        )
+                        self.assertEqual(
+                            "--max-total-bytes" in line, "total_bytes" in limits
+                        )
+                elif fmt == "json":
+                    report = json.loads(result.stdout)
+                    self.assertEqual(report["examined_bytes"], 8)
+                    self.assertEqual(report["declared_bytes"], 18)
+                    rows = report["findings"]
+                    self.assertEqual(
+                        [(r["examined_bytes"], r["limited_by"]) for r in rows], expected
+                    )
+                    self.assertEqual([r["declared_bytes"] for r in rows], [6, 6, 6])
+                else:
+                    run = json.loads(result.stdout)["runs"][0]
+                    rows = [r["properties"] for r in run["results"]]
+                    self.assertEqual(
+                        [(r["examinedBytes"], r["limitedBy"]) for r in rows], expected
+                    )
+                    self.assertEqual([r["declaredBytes"] for r in rows], [6, 6, 6])
+
     def test_incomplete_is_distinct_from_no_high_findings(self):
         path = self.root / "file"
         path.write_bytes(b"a" * 10)

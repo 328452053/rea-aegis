@@ -135,6 +135,12 @@ On the development branch, saved CLI reports include the effective threshold and
 
 For example, with `--fail-on critical`, both `high` and `critical` findings have SARIF level `error`. Each result in `runs[0].results` preserves its original `properties.severity`. Filter CLI results on `properties.meetsThreshold` to select just the critical findings in this example. Check the invocation exit code separately for incomplete coverage.
 
+### Diagnosing a partial read
+
+On the development branch, run `rea-aegis audit examples/demo/main.js.map --max-file-bytes 64`. The `unexamined` finding names `--max-file-bytes`. Replace it with `--max-total-bytes 64` and the same 64 bytes are read, this time limited by the shared budget. If both limits stop the read, the finding names both. All three cases exit with code 2.
+
+For a short read, JSON findings include the member's `examined_bytes` and `declared_bytes`. When a budget was reached, `limited_by` lists the matching keys in `limits` (`file_bytes`, `total_bytes`, or both). SARIF uses `examinedBytes`, `declaredBytes` and `limitedBy` in the result's `properties`. Encrypted ZIP entries and external ASAR files remain unread regardless of these limits.
+
 ### Use the audit as a CI gate
 
 Run the audit against the finished artifact. This Bash step preserves the report for inspection while forwarding the audit's original exit code to CI.
