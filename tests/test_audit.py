@@ -483,6 +483,30 @@ class AuditTests(unittest.TestCase):
             archives,
         )
 
+    def test_compressed_asset_names_in_zip_do_not_require_valid_streams(self):
+        path = self.root / "dist.zip"
+        with zipfile.ZipFile(path, "w") as archive:
+            for name in ("app.js.BR", "main.css.ZsT", "main.css.gz", "vendor.tar.zst"):
+                archive.writestr(name, b"invalid stream")
+            archive.writestr("assets.br/", b"")
+            archive.writestr("app.js.br.map.txt", b"")
+            archive.writestr("main.css.zst.sig", b"")
+        report = audit(path, Limits(total_bytes=0))
+        self.assertEqual(report["examined_bytes"], 0)
+        self.assertEqual(
+            [
+                row["path"]
+                for row in report["findings"]
+                if row["rule"] == "nested-archive"
+            ],
+            [
+                "zip[0]/app.js.BR",
+                "zip[1]/main.css.ZsT",
+                "zip[2]/main.css.gz",
+                "zip[3]/vendor.tar.zst",
+            ],
+        )
+
     def test_invalid_zip_and_nested_archive_are_explicitly_incomplete(self):
         path = self.root / "bad.zip"
         path.write_bytes(b"not a zip")

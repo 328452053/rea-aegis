@@ -411,6 +411,37 @@ class CliTests(unittest.TestCase):
                     error = invocation["toolExecutionNotifications"][0]
                     self.assertIn("zip[1]/app.js", error["message"]["text"])
 
+    def test_precompressed_assets_keep_an_otherwise_clean_release_partial(self):
+        script = self.root / "bundle.js"
+        script.write_bytes(b"console.log(42);\n" * 32)
+        self.assertEqual(self.cli("audit", self.root).returncode, 0)
+
+        # Node 22 zlib.brotliCompressSync and zstdCompressSync on the script.
+        sidecars = {
+            "bundle.js.br": "1b1f02f8c529e71195042d3bc2e5dbab10020b045ebc24fb7ed96800",
+            "bundle.js.zst": "28b52ffd602001c5000088636f6e736f6c652e6c6f67283432293b0a010019503597",
+        }
+        for name, encoded in sidecars.items():
+            path = self.root / name
+            path.write_bytes(bytes.fromhex(encoded))
+            result = self.cli("audit", path, "--fail-on", "critical")
+            self.assertEqual(result.returncode, 2, result.stdout)
+            self.assertIn("nested-archive", result.stdout)
+            self.assertIn("Decompressed content was not inspected", result.stdout)
+
+        result = self.cli("audit", self.root, "--format", "json")
+        self.assertEqual(result.returncode, 2, result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["coverage"], "partial")
+        self.assertEqual(report["members"], 3)
+        self.assertEqual(
+            report["examined_bytes"], sum(p.stat().st_size for p in self.root.iterdir())
+        )
+        self.assertCountEqual(
+            [(row["rule"], row["path"]) for row in report["findings"]],
+            [("nested-archive", name) for name in sidecars],
+        )
+
     def test_tgz_is_incomplete_standalone_and_inside_zip(self):
         source = self.root / "index.js"
         source.write_bytes(b"module.exports = 42;")

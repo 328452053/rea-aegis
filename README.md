@@ -197,6 +197,12 @@ If the directory starts earlier than recorded or the prefix cannot be verified, 
 
 If a directory, ZIP or ASAR contains a zip application, the outer audit reports `nested-archive` and exits with partial coverage (2). Audit the zip application separately to check its members.
 
+### Checking precompressed web assets
+
+With [Caddy’s `precompressed` option for `file_server`](https://caddyserver.com/docs/caddyfile/directives/file_server), a request for `bundle.js` can return `bundle.js.br` or `bundle.js.zst`. An older compressed copy can still contain an inline source map after a rebuild removes it from `bundle.js`.
+
+On the development branch, `rea-aegis audit dist` flags `.br`, `.zst` and `.gz` files by name with `nested-archive`, partial coverage and exit code 2. Byte counts cover the stored data read within the configured limits. The audit does not decompress these files or compare them with their siblings. To check what clients receive, decompress each shipped copy separately and audit the result.
+
 ### Auditing npm packages
 
 On the development branch, auditing a `.tgz` file from [npm pack](https://docs.npmjs.com/cli/v10/commands/npm-pack/) reports `nested-archive`, partial coverage and exit code 2. REAegis checks the container bytes within the configured limits and does not unpack tar members. To inspect individual files, audit the directory staged for packaging. That scan covers the staged files only.
