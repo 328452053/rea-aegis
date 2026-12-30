@@ -153,6 +153,83 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(rows["private-key"]["byte_offset"], 2)
         self.assertIn("external sections", rows["unexamined"]["message"])
 
+    def test_decoded_map_markers_prefer_direct_bytes_and_keep_the_first_source(self):
+        token = "ghp_" + "z" * 36
+        header = "-----BEGIN PRIVATE KEY-----"
+        data = json.dumps(
+            {
+                "version": 3,
+                "mappings": "",
+                "sourcesContent": ["\n" + token, "\n" + token, header, header],
+            }
+        ).replace("BEGIN", r"\u0042EGIN", 1)
+        for encoding in ("utf-8", "utf-16-le"):
+            with self.subTest(encoding=encoding):
+                raw = ("\ufeff" + data).encode(encoding)
+                rows = inspect(Member("app.js.map", len(raw), raw))
+                markers = [
+                    r
+                    for r in rows
+                    if r["rule"] in ("credential-candidate", "private-key")
+                ]
+                self.assertEqual(len(markers), 2)
+                direct = next(r for r in markers if r["rule"] == "private-key")
+                self.assertEqual(
+                    direct["byte_offset"], raw.index(header.encode(encoding))
+                )
+                self.assertNotIn("source_pointer", direct)
+                decoded = next(
+                    r for r in markers if r["rule"] == "credential-candidate"
+                )
+                self.assertEqual(decoded["source_pointer"], "/sourcesContent/0")
+
+    def test_indexed_map_source_pointer_keeps_section_indices_and_partial_coverage(
+        self,
+    ):
+        path = self.root / "bundle.map"
+        nested = {
+            "version": 3,
+            "mappings": "",
+            "sourcesContent": [None, "\nghp_" + "x" * 36],
+        }
+        sections = [{"map": nested}, {"map": nested}]
+        data = {
+            "version": 3,
+            "sections": [
+                {"url": "external.map"},
+                {"map": {"version": 3, "sections": sections}},
+            ],
+        }
+        path.write_bytes(json.dumps(data).encode())
+        report = audit(path)
+        self.assertEqual(exit_status(report, "high"), 2)
+        candidates = [
+            r for r in report["findings"] if r["rule"] == "credential-candidate"
+        ]
+        self.assertEqual(
+            [r["source_pointer"] for r in candidates],
+            ["/sections/1/map/sections/0/map/sourcesContent/1"],
+        )
+        limited = audit(path, Limits(total_bytes=path.stat().st_size - 1))
+        self.assertEqual(exit_status(limited, "high"), 2)
+        self.assertNotIn(
+            "credential-candidate", [r["rule"] for r in limited["findings"]]
+        )
+
+    def test_decoded_map_checks_do_not_join_sources_or_scan_decoded_metadata(self):
+        data = json.dumps(
+            {
+                "version": 3,
+                "mappings": "",
+                "sources": ["\nghp_" + "z" * 36],
+                "sourcesContent": ["-----BEGIN ", "PRIVATE KEY-----", None],
+            }
+        ).encode()
+        rows = inspect(Member("app.js.map", len(data), data))
+        self.assertCountEqual(
+            [r["rule"] for r in rows], ["source-map", "embedded-source"]
+        )
+
     def test_webpack_footer_does_not_hide_invalid_base64_or_unrelated_escapes(self):
         path = self.root / "bundle.js"
         prefix = b"//# sourceMappingURL=data:application/json;base64,"

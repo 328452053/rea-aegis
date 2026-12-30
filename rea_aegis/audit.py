@@ -116,31 +116,44 @@ def source_map(data: bytes) -> dict | None:
 
 
 def source_map_contents(
-    value: dict, *, on_source: Callable[[str], None] | None = None
+    value: dict,
+    *,
+    on_source: Callable[[str], None] | None = None,
+    on_source_at: Callable[[str, str], None] | None = None,
 ) -> tuple[bool, bool]:
     embedded = external = False
-    pending = [value]
+    pending: list[tuple[dict, str, int | None]] = [(value, "", None)]
     while pending:
-        item = pending.pop()
+        item, prefix, section_index = pending.pop()
+        # Siblings share the parent prefix until their own map is visited.
+        if section_index is not None and on_source_at is not None:
+            prefix += f"/sections/{section_index}/map"
         content = item.get("sourcesContent")
         if isinstance(content, list):
-            for source in content:
+            for index, source in enumerate(content):
                 if isinstance(source, str) and source:
                     embedded = True
-                    if on_source is None:
+                    if on_source is None and on_source_at is None:
                         break
-                    on_source(source)
+                    if on_source is not None:
+                        on_source(source)
+                    if on_source_at is not None:
+                        on_source_at(source, f"{prefix}/sourcesContent/{index}")
         sections = item.get("sections")
         if not isinstance(sections, list):
             continue
-        for section in sections:
+        # Select the first pointer in document order. Preserve the existing
+        # callback order for inline maps, which share a single byte offset.
+        indices = range(len(sections))
+        for index in reversed(indices) if on_source_at is not None else indices:
+            section = sections[index]
             if not isinstance(section, dict):
                 continue
             if "url" in section:
                 external = True
             nested = section.get("map")
             if isinstance(nested, dict):
-                pending.append(nested)
+                pending.append((nested, prefix, index))
     return embedded, external
 
 
@@ -231,11 +244,18 @@ def inspect(
         if limited_by:
             row["limited_by"] = limited_by
     name = path.name.lower()
+    source_hits: dict[str, str] = {}
     if name.endswith(".map"):
         parsed = source_map(member.data)
         if parsed is not None:
+            # JSON escapes can hide a marker or change its word boundaries.
+            def record_source(source: str, pointer: str):
+                for expression, rule in TEXT_SENSITIVE_RULES:
+                    if rule not in source_hits and expression.search(source):
+                        source_hits[rule] = pointer
+
             add("source-map")
-            embedded, external = source_map_contents(parsed)
+            embedded, external = source_map_contents(parsed, on_source_at=record_source)
             if embedded:
                 add("embedded-source")
             if external:
@@ -248,7 +268,7 @@ def inspect(
                 "unexamined",
                 "Map-named member could not be interpreted as a v3 source map.",
             )
-    # Prefer raw matches, then UTF-16 byte positions, then inline map locations.
+    # Prefer raw matches, then UTF-16 byte positions, then decoded map locations.
     matched_rules: set[str] = set()
     for expression, rule in (*SENSITIVE_RULES, (REFERENCE, "source-map-reference")):
         match = expression.search(member.data)
@@ -260,7 +280,14 @@ def inspect(
         if rule not in matched_rules:
             add(rule, offset=offset)
             matched_rules.add(rule)
-    if not name.endswith(".map"):
+    if name.endswith(".map"):
+        for rule, pointer in source_hits.items():
+            if rule not in matched_rules:
+                row = add(
+                    rule, f"{RULES[rule][1]} Found in decoded source at {pointer}."
+                )
+                row["source_pointer"] = pointer
+    else:
 
         def add_inline(rule: str, at: int, detail: str | None = None):
             if rule not in matched_rules:
@@ -389,6 +416,8 @@ def sarif(report: dict) -> dict:
             properties["declaredBytes"] = row["declared_bytes"]
         if "limited_by" in row:
             properties["limitedBy"] = row["limited_by"]
+        if "source_pointer" in row:
+            properties["sourcePointer"] = row["source_pointer"]
         return properties
 
     return {
