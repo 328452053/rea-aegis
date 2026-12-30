@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Load gateway handlers as Python modules for the server lifetime so dataclasses with postponed annotations and runtime type hints work. Missing or non-callable handler names produce a JSON error and exit code 2.
 - Report partial audit coverage for Brotli (`.br`) and Zstandard (`.zst`) assets, including precompressed copies shipped alongside uncompressed files.
 - Audit standalone Firefox `.xpi` extensions with the bounded ZIP reader. Nested extensions now report partial coverage.
 - Keep partial audit reports and return exit code 2 when Zstandard decompression fails on Python 3.14. ZIP read errors identify the member by ordinal and name.

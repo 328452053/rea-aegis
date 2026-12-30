@@ -6,10 +6,12 @@ import shutil
 import socket
 from concurrent.futures import ThreadPoolExecutor
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from rea_aegis.artifacts import ArtifactError
 from rea_aegis.gateway import (
@@ -20,6 +22,7 @@ from rea_aegis.gateway import (
     verify_token,
     serve,
 )
+from rea_aegis.protect import keygen
 
 
 class GatewayTests(unittest.TestCase):
@@ -108,6 +111,51 @@ class GatewayTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 serve(root / "missing.key", f"{handler}:evaluate", 8765)
             self.assertFalse(marker.exists())
+
+    def test_handler_dataclass_resolves_annotations_while_serving(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            key, handler = root / "master.key", root / "policy.py"
+            keygen(key)
+            handler.write_text(
+                """from __future__ import annotations
+from dataclasses import dataclass
+from typing import ClassVar, get_type_hints
+
+Quantity = int
+
+@dataclass
+class Order:
+    price: ClassVar[int] = 29
+    quantity: Quantity
+
+def evaluate(value):
+    quantity_type = get_type_hints(Order)["quantity"]
+    return Order(quantity_type(value)).quantity * Order.price
+""",
+                encoding="utf-8",
+            )
+            with patch("rea_aegis.gateway.GatewayServer") as start:
+                server = start.return_value.__enter__.return_value
+
+                def request():
+                    evaluate = start.call_args.args[2]
+                    self.assertEqual(evaluate("3"), 87)
+
+                server.serve_forever.side_effect = request
+                serve(key, f"{handler}:evaluate", 8765)
+                server.serve_forever.assert_called_once_with()
+                self.assertNotIn(start.call_args.args[2].__module__, sys.modules)
+
+    def test_handler_import_failure_removes_its_module(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            key, handler = root / "master.key", root / "policy.py"
+            keygen(key)
+            handler.write_text("raise RuntimeError(__name__)\n", encoding="utf-8")
+            with self.assertRaises(RuntimeError) as caught:
+                serve(key, f"{handler}:evaluate", 8765)
+            self.assertNotIn(str(caught.exception), sys.modules)
 
     def test_maximum_unicode_subject_round_trips_with_bounded_capability(self):
         key = secrets.token_bytes(32)

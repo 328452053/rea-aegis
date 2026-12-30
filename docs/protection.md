@@ -63,6 +63,13 @@ service binds IPv4 loopback; terminate HTTPS and apply public connection control
 in your reverse proxy. The generated Node ESM client requires HTTPS for external
 hosts, with HTTP permitted only for loopback development.
 
+On the development branch, `gateway-serve` registers the handler module before
+running its top-level code and keeps it registered while serving requests. This
+lets a handler use `@dataclass` with `from __future__ import annotations` and
+resolve its module's types with `typing.get_type_hints()`. The module name is
+private and changes between loads. If the selected function is missing or
+non-callable, the CLI names it in a JSON error on stderr and exits with code 2.
+
 Issue a capability with `gateway-token`. Its audience, subject, issue time and expiry
 are authenticated; TTL is 1–3600 seconds. Pass it to the generated client:
 

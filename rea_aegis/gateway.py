@@ -8,8 +8,11 @@ import heapq
 import importlib.util
 import json
 import re
+import sys
 import threading
 import time
+import uuid
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -285,6 +288,29 @@ export async function evaluate(input, token = process.env.REA_AEGIS_TOKEN) {
     return {"output": str(output), "endpoint": endpoint, "server_logic_shipped": False}
 
 
+@contextmanager
+def _loaded_handler(path: str, function_name: str):
+    # Dataclasses and runtime type hints look up the defining module by name.
+    # Give each server its own entry, including when their lifetimes overlap.
+    name = f"rea_aegis_private_handler_{uuid.uuid4().hex}"
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ArtifactError("Cannot load the selected handler")
+    module = importlib.util.module_from_spec(spec)
+    try:
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+        evaluate = getattr(module, function_name, None)
+        if not callable(evaluate):
+            raise ArtifactError(
+                f"Selected handler {function_name!r} is missing or not callable"
+            )
+        yield evaluate
+    finally:
+        if sys.modules.get(name) is module:
+            del sys.modules[name]
+
+
 def serve(key_file: Path, handler: str, port: int):
     path, separator, function_name = handler.rpartition(":")
     if not separator or not path or not function_name.isidentifier():
@@ -294,15 +320,10 @@ def serve(key_file: Path, handler: str, port: int):
     if type(port) is not int or not 1 <= port <= 65535:
         raise ArtifactError("Port must be in 1..65535")
     master = read_key(key_file)
-    spec = importlib.util.spec_from_file_location("rea_aegis_private_handler", path)
-    if spec is None or spec.loader is None:
-        raise ArtifactError("Cannot load the selected handler")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    evaluate = getattr(module, function_name)
-    if not callable(evaluate):
-        raise ArtifactError("Selected handler is not callable")
-    with GatewayServer(("127.0.0.1", port), master, evaluate) as server:
+    with (
+        _loaded_handler(path, function_name) as evaluate,
+        GatewayServer(("127.0.0.1", port), master, evaluate) as server,
+    ):
         try:
             server.serve_forever()
         except KeyboardInterrupt:
