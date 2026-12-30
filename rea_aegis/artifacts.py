@@ -63,6 +63,33 @@ class Limits:
                 raise ArtifactError(f"{name} must be a nonnegative integer")
 
 
+class ArchiveLimitError(ArtifactError):
+    """An archive preflight check stopped before member enumeration."""
+
+    def __init__(self, message: str, exceeded: dict[str, int]):
+        super().__init__(message)
+        self.exceeded = exceeded
+
+
+def _check_archive_limits(label: str, limits: Limits, **observed: int) -> None:
+    exceeded = {}
+    details = []
+    for key, value in observed.items():
+        limit = getattr(limits, key)
+        if value <= limit:
+            continue
+        exceeded[key] = value
+        if key == "files":
+            unit = "entry" if value == 1 else "entries"
+            option = "--max-entries"
+        else:
+            unit = "byte" if value == 1 else "bytes"
+            option = "--max-" + key.replace("_", "-")
+        details.append(f"{option} {limit} ({value} {unit})")
+    if exceeded:
+        raise ArchiveLimitError(f"{label} exceeds " + " and ".join(details), exceeded)
+
+
 @dataclass(frozen=True)
 class Member:
     path: str
@@ -159,8 +186,9 @@ def _zip_preflight(
         raise ArtifactError("Multi-disk ZIP is unsupported")
     if count == 0xFFFF or width == 0xFFFFFFFF or offset == 0xFFFFFFFF:
         raise ArtifactError("ZIP64 is unsupported in this release")
-    if count > limits.files or width > limits.header_bytes:
-        raise ArtifactError("ZIP directory exceeds the entry/header limit")
+    _check_archive_limits(
+        "Declared ZIP directory", limits, files=count, header_bytes=width
+    )
     end_record = max(0, size - 65557) + at
     # When copying a zipapp, Python can add or lengthen the interpreter line
     # without updating the stored directory and local file offsets.
@@ -195,8 +223,11 @@ def _zip_preflight(
         # ZipFile applies the same shift to each local header. The entire
         # prefix before the first one must be exactly one interpreter line.
         prefix_size = first_local + shift
-        if prefix_size + width > limits.header_bytes:
-            raise ArtifactError("ZIP application prefix exceeds the header limit")
+        _check_archive_limits(
+            "Combined ZIP application prefix and directory size",
+            limits,
+            header_bytes=prefix_size + width,
+        )
         stream.seek(0)
         prefix = stream.read(prefix_size)
         if (
@@ -211,8 +242,7 @@ def _zip_preflight(
 def zip_members(path: Path, limits: Limits) -> Iterator[Member]:
     with regular_file(path) as stream:
         size = os.fstat(stream.fileno()).st_size
-        if size > limits.archive_bytes:
-            raise ArtifactError("ZIP exceeds the archive byte limit")
+        _check_archive_limits("ZIP archive", limits, archive_bytes=size)
         count = _zip_preflight(
             stream, size, limits, is_zipapp=path.suffix.lower() in ZIPAPP_SUFFIXES
         )
@@ -276,10 +306,12 @@ def asar_members(path: Path, limits: Limits) -> Iterator[Member]:
             or width != payload + 4
             or payload % 4
             or payload != (text_size + 7) // 4 * 4
-            or text_size > limits.header_bytes
             or 8 + width > size
         ):
-            raise ArtifactError("ASAR pickle header is invalid or exceeds the limit")
+            raise ArtifactError("ASAR pickle header is invalid")
+        _check_archive_limits(
+            "Declared ASAR JSON header", limits, header_bytes=text_size
+        )
         tree = parse_json(stream.read(text_size))
         if not isinstance(tree, dict) or "files" not in tree:
             raise ArtifactError("ASAR root must declare a directory")

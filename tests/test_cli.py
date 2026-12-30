@@ -546,17 +546,83 @@ class CliTests(unittest.TestCase):
         with zipfile.ZipFile(archive, "w") as zipped:
             zipped.writestr("a.txt", "a")
             zipped.writestr("b.txt", "b")
-        for flag, report_key in (
-            ("--max-entries", "files"),
-            ("--max-archive-bytes", "archive_bytes"),
-            ("--max-header-bytes", "header_bytes"),
+        # Each central-directory record has a 46-byte header and a 5-byte name.
+        width = 2 * (46 + 5)
+        for flag, report_key, observed in (
+            ("--max-entries", "files", 2),
+            ("--max-archive-bytes", "archive_bytes", archive.stat().st_size),
+            ("--max-header-bytes", "header_bytes", width),
         ):
             result = self.cli("audit", archive, "--format", "json", flag, "1")
             self.assertEqual(result.returncode, 2, result.stderr)
             report = json.loads(result.stdout)
             self.assertEqual(report["limits"][report_key], 1)
+            self.assertEqual(report["exceeded_limits"], {report_key: observed})
+            self.assertIn(flag, report["errors"][0])
             self.assertEqual(report["coverage"], "partial")
-        self.assertEqual(self.cli("audit", archive, "--max-entries", "2").returncode, 0)
+        result = self.cli(
+            "audit",
+            archive,
+            "--format",
+            "json",
+            "--max-entries",
+            2,
+            "--max-header-bytes",
+            width,
+            "--max-archive-bytes",
+            archive.stat().st_size,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["members"], 2)
+        self.assertNotIn("exceeded_limits", report)
+
+    def test_zip_directory_reports_both_exceeded_limits_before_reading_members(self):
+        path = self.root / "dist.zip"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("a.txt", "one")
+            archive.writestr("b.txt", "two")
+        for fmt in ("text", "json", "sarif"):
+            with self.subTest(fmt=fmt):
+                result = self.cli(
+                    "audit",
+                    path,
+                    "--format",
+                    fmt,
+                    "--max-entries",
+                    1,
+                    "--max-header-bytes",
+                    101,
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                if fmt == "text":
+                    self.assertIn("members=0", result.stdout)
+                    self.assertIn("examined_bytes=0/0", result.stdout)
+                    message = result.stdout
+                elif fmt == "json":
+                    report = json.loads(result.stdout)
+                    self.assertEqual(
+                        report["exceeded_limits"], {"files": 2, "header_bytes": 102}
+                    )
+                    self.assertEqual(report["findings"], [])
+                    (message,) = report["errors"]
+                else:
+                    run = json.loads(result.stdout)["runs"][0]
+                    (invocation,) = run["invocations"]
+                    self.assertFalse(invocation["executionSuccessful"])
+                    self.assertEqual(invocation["properties"]["failOn"], "high")
+                    self.assertEqual(
+                        invocation["properties"]["exceededLimits"],
+                        {"files": 2, "header_bytes": 102},
+                    )
+                    message = invocation["toolExecutionNotifications"][0]["message"][
+                        "text"
+                    ]
+                self.assertIn("--max-entries 1", message)
+                self.assertIn("--max-header-bytes 101", message)
+                self.assertIn("2 entries", message)
+                self.assertIn("102 bytes", message)
+                self.assertNotIn("--max-archive-bytes", message)
 
     def test_audit_reports_record_threshold_and_exit_code(self):
         path = self.root / ".env"
