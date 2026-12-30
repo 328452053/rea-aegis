@@ -11,7 +11,7 @@ from pathlib import Path
 from . import __version__
 from .artifacts import Limits
 from .audit import SEVERITY, audit, exit_status, sarif
-from .harden import ReceiptFileMismatch, harden, verify
+from .harden import InvalidOmissions, ReceiptFileMismatch, harden, verify
 from .protect import keygen, protect as protect_payload, run_native
 from .gateway import export_client, issue_token, serve
 from .protect import read_key
@@ -218,7 +218,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     except (OSError, ValueError, RuntimeError) as error:
         details = {"ok": False, "error": str(error)}
-        if isinstance(error, ReceiptFileMismatch):
+        if isinstance(error, InvalidOmissions):
+            details["invalid_omissions"] = {
+                "missing": error.missing,
+                "directories": error.directories,
+            }
+        elif isinstance(error, ReceiptFileMismatch):
             details["path"] = error.path
             details["mismatched_fields"] = error.mismatched_fields
         print(json.dumps(details), file=sys.stderr)
