@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import base64
 import binascii
-import lzma
 import re
 import zipfile
-import zlib
 from collections.abc import Callable, Iterator
 from dataclasses import asdict
 from pathlib import Path, PurePosixPath
@@ -294,8 +292,6 @@ def audit(path: Path, limits: Limits = Limits()) -> dict:
         EOFError,
         NotImplementedError,
         zipfile.BadZipFile,
-        zlib.error,
-        lzma.LZMAError,
     ) as error:
         errors.append(str(error))
     partial = bool(errors) or any(

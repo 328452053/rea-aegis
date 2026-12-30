@@ -141,6 +141,12 @@ On the development branch, run `rea-aegis audit examples/demo/main.js.map --max-
 
 For a short read, JSON findings include the member's `examined_bytes` and `declared_bytes`. When a budget was reached, `limited_by` lists the matching keys in `limits` (`file_bytes`, `total_bytes`, or both). SARIF uses `examinedBytes`, `declaredBytes` and `limitedBy` in the result's `properties`. Encrypted ZIP entries and external ASAR files remain unread regardless of these limits.
 
+### Locating an unreadable ZIP member
+
+On the development branch, if a ZIP member fails to decompress or its CRC check fails, the audit stops with partial coverage and exit code 2. Look for a label such as `zip[1]/bundle.js.map` in the text error, JSON `errors` or SARIF invocation notifications. The zero-based index identifies the second entry even if two entries share a name. Findings and byte counts cover only entries processed before the failure.
+
+For [Zstandard-compressed ZIP members](https://docs.python.org/3.14/library/zipfile.html#zipfile.ZIP_ZSTANDARD), use Python 3.14 or later with the optional [`compression.zstd` module](https://docs.python.org/3.14/library/compression.zstd.html). An unsupported compression method can also stop a scan of a valid archive.
+
 ### Use the audit as a CI gate
 
 Run the audit against the finished artifact. This Bash step preserves the report for inspection while forwarding the audit's original exit code to CI.

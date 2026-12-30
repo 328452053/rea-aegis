@@ -2,6 +2,7 @@ import base64
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -327,6 +328,57 @@ class CliTests(unittest.TestCase):
         self.assertEqual(location["artifactLocation"]["uri"], "zip%5B0%5D/config/.env")
         self.assertNotIn("region", location)
         self.assertNotIn("BEGIN PRIVATE KEY", result.stdout)
+
+    @unittest.skipUnless(hasattr(zipfile, "ZIP_ZSTANDARD"), "ZIP Zstandard support")
+    def test_damaged_zstandard_member_keeps_earlier_findings_in_all_reports(self):
+        try:
+            from compression.zstd import ZstdError
+        except ImportError:
+            self.skipTest("Optional compression.zstd module unavailable")
+
+        path = self.root / "build.zip"
+        config = b"HOST=demo\n"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr(".env", config)
+            archive.writestr("app.js", b"console.log(42)", zipfile.ZIP_ZSTANDARD)
+            info = archive.getinfo("app.js")
+        valid = self.cli("audit", path, "--format", "json")
+        self.assertEqual(valid.returncode, 1, valid.stderr)
+        self.assertEqual(json.loads(valid.stdout)["coverage"], "complete")
+
+        # Damage the frame, leaving both ZIP headers and the first member intact.
+        data = bytearray(path.read_bytes())
+        name, extra = struct.unpack_from("<HH", data, info.header_offset + 26)
+        data[info.header_offset + 30 + name + extra] ^= 1
+        path.write_bytes(data)
+        with zipfile.ZipFile(path) as archive:
+            with self.assertRaises((ZstdError, zipfile.BadZipFile)):
+                archive.read("app.js")
+
+        for fmt in ("text", "json", "sarif"):
+            with self.subTest(fmt=fmt):
+                result = self.cli("audit", path, "--format", fmt)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stderr, "")
+                self.assertIn("environment-file", result.stdout)
+                self.assertNotIn("HOST=demo", result.stdout)
+                if fmt == "text":
+                    self.assertIn("coverage=partial", result.stdout)
+                    self.assertIn("zip[1]/app.js", result.stdout)
+                elif fmt == "json":
+                    report = json.loads(result.stdout)
+                    self.assertEqual(report["coverage"], "partial")
+                    self.assertEqual(report["members"], 1)
+                    self.assertEqual(report["examined_bytes"], len(config))
+                    self.assertIn("zip[1]/app.js", report["errors"][0])
+                else:
+                    run = json.loads(result.stdout)["runs"][0]
+                    self.assertEqual(run["results"][0]["ruleId"], "environment-file")
+                    invocation = run["invocations"][0]
+                    self.assertFalse(invocation["executionSuccessful"])
+                    self.assertEqual(invocation["exitCode"], 2)
+                    error = invocation["toolExecutionNotifications"][0]
+                    self.assertIn("zip[1]/app.js", error["message"]["text"])
 
     def test_tgz_is_incomplete_standalone_and_inside_zip(self):
         source = self.root / "index.js"

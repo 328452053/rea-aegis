@@ -500,7 +500,7 @@ class AuditTests(unittest.TestCase):
         data[payload] = ord("X")
         path.write_bytes(data)
         report = audit(path)
-        self.assertTrue(report["errors"])
+        self.assertIn("zip[0]/payload", report["errors"][0])
         self.assertEqual(report["coverage"], "partial")
 
     def test_zip_symlink_is_not_read(self):

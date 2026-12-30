@@ -8,7 +8,7 @@ import re
 import stat
 import struct
 import zipfile
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Iterator
@@ -25,6 +25,22 @@ ZIP_SUFFIXES = (
     ".vsix",
     ".nupkg",
 )
+
+# Match zipfile's optional compression backends. BZ2 reports OSError.
+_ZIP_READ_ERRORS = (OSError, EOFError, RuntimeError, zipfile.BadZipFile)
+with suppress(ImportError):
+    import zlib
+
+    _ZIP_READ_ERRORS += (zlib.error,)
+with suppress(ImportError):
+    import lzma
+
+    _ZIP_READ_ERRORS += (lzma.LZMAError,)
+if hasattr(zipfile, "ZIP_ZSTANDARD"):
+    with suppress(ImportError):
+        from compression.zstd import ZstdError
+
+        _ZIP_READ_ERRORS += (ZstdError,)
 
 
 class ArtifactError(ValueError):
@@ -216,10 +232,15 @@ def zip_members(path: Path, limits: Limits) -> Iterator[Member]:
                 elif item.flag_bits & 1:
                     yield Member(label, item.file_size, b"", "encrypted")
                 else:
-                    with archive.open(item) as source:
-                        data = source.read(
-                            min(item.file_size, limits.file_bytes, remaining)
-                        )
+                    try:
+                        with archive.open(item) as source:
+                            data = source.read(
+                                min(item.file_size, limits.file_bytes, remaining)
+                            )
+                    except _ZIP_READ_ERRORS as error:
+                        raise ArtifactError(
+                            f"Cannot read {label!r}: {error}"
+                        ) from error
                     remaining -= len(data)
                     yield Member(label, item.file_size, data)
 
