@@ -1021,6 +1021,67 @@ await assert.rejects(evaluate(1, "fixture"), error => error === failure);
                 self.assertIn(repr(name), details["error"])
                 self.assertNotIn("private-value", result.stderr)
 
+    def test_gateway_serve_reports_syntax_location_without_source(self):
+        key, handler = self.root / "master.key", self.root / "policy.py"
+        self.assertEqual(self.cli("keygen", key).returncode, 0)
+        handler.write_text(
+            'def evaluate(value):\n    return ("private-value" + )\n', encoding="utf-8"
+        )
+        result = self.cli(
+            "gateway-serve", "--key-file", key, "--handler", f"{handler}:evaluate"
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, "")
+        details = json.loads(result.stderr)
+        self.assertIs(details["ok"], False)
+        self.assertIn("evaluate", details["error"])
+        diagnostic = details["handler_error"]
+        self.assertEqual(diagnostic["type"], "SyntaxError")
+        self.assertEqual(diagnostic["file"], "policy.py")
+        self.assertEqual(diagnostic["line"], 2)
+        self.assertGreater(diagnostic["column"], 0)
+        self.assertNotIn("private-value", result.stderr)
+
+    def test_gateway_serve_reports_import_type_and_module_without_message(self):
+        key = self.root / "master.key"
+        self.assertEqual(self.cli("keygen", key).returncode, 0)
+        for i, (source, expected) in enumerate(
+            [
+                (
+                    "import rea_aegis_missing_dependency  # private-value",
+                    {
+                        "type": "ModuleNotFoundError",
+                        "module": "rea_aegis_missing_dependency",
+                    },
+                ),
+                (
+                    "from math import rea_aegis_missing_symbol  # private-value",
+                    {"type": "ImportError", "module": "math"},
+                ),
+                ('raise ImportError("private-value")', {"type": "ImportError"}),
+                (
+                    'raise ImportError("failed", name="/private-value/plugin")',
+                    {"type": "ImportError"},
+                ),
+            ]
+        ):
+            with self.subTest(source=source):
+                handler = self.root / f"policy_{i}.py"
+                handler.write_text(source + "\n", encoding="utf-8")
+                result = self.cli(
+                    "gateway-serve",
+                    "--key-file",
+                    key,
+                    "--handler",
+                    f"{handler}:evaluate",
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                details = json.loads(result.stderr)
+                self.assertIs(details["ok"], False)
+                self.assertEqual(details["handler_error"], expected)
+                self.assertNotIn("private-value", result.stderr)
+
     def test_operator_key_capability_and_client_cli_workflow(self):
         from rea_aegis.gateway import verify_token
         from rea_aegis.protect import read_key

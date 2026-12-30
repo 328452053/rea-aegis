@@ -288,6 +288,27 @@ export async function evaluate(input, token = process.env.REA_AEGIS_TOKEN) {
     return {"output": str(output), "endpoint": endpoint, "server_logic_shipped": False}
 
 
+class HandlerLoadError(ArtifactError):
+    """Keep private source lines and exception messages out of CLI diagnostics."""
+
+    def __init__(self, function_name: str, error: SyntaxError | ImportError):
+        kind = type(error).__name__
+        super().__init__(f"Cannot load handler {function_name!r} ({kind})")
+        self.details: dict[str, str | int] = {"type": kind}
+        if isinstance(error, SyntaxError):
+            if isinstance(error.filename, str) and error.filename:
+                self.details["file"] = Path(error.filename).name
+            if type(error.lineno) is int and error.lineno > 0:
+                self.details["line"] = error.lineno
+            if type(error.offset) is int and error.offset > 0:
+                self.details["column"] = error.offset
+        elif isinstance(error.name, str) and all(
+            part.isidentifier() for part in error.name.split(".")
+        ):
+            # Dynamic imports may put a path or other arbitrary text in name.
+            self.details["module"] = error.name
+
+
 @contextmanager
 def _loaded_handler(path: str, function_name: str):
     # Dataclasses and runtime type hints look up the defining module by name.
@@ -299,8 +320,11 @@ def _loaded_handler(path: str, function_name: str):
     module = importlib.util.module_from_spec(spec)
     try:
         sys.modules[name] = module
-        spec.loader.exec_module(module)
-        evaluate = getattr(module, function_name, None)
+        try:
+            spec.loader.exec_module(module)
+            evaluate = getattr(module, function_name, None)
+        except (SyntaxError, ImportError) as error:
+            raise HandlerLoadError(function_name, error) from error
         if not callable(evaluate):
             raise ArtifactError(
                 f"Selected handler {function_name!r} is missing or not callable"

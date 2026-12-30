@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Report gateway handler syntax and import failures as JSON on stderr with exit code 2. Include the source location or module name when available and omit the traceback and exception message.
 - Identify the options, limits and values that stopped a ZIP or ASAR header check before the audit could list any members. Distinguish malformed ASAR framing from an oversized JSON header.
 - Check decoded `sourcesContent` in separate source maps for private-key headers and credential candidates hidden by JSON escapes. Report the matching source's JSON Pointer when no direct byte location exists.
 - Let `harden --remove-source-maps` parse larger maps with an explicit `--max-map-bytes` limit. The default remains 2 MiB per map. Errors identify the oversized file and both byte counts.

@@ -70,6 +70,16 @@ resolve its module's types with `typing.get_type_hints()`. The module name is
 private and changes between loads. If the selected function is missing or
 non-callable, the CLI names it in a JSON error on stderr and exits with code 2.
 
+If loading the `.py` module or looking up the function raises `SyntaxError` or
+`ImportError` (including subclasses), the command also exits with code 2
+before opening the listener. Check `handler_error.type` in the stderr JSON.
+For syntax errors, `file` (basename), `line` and `column` locate the problem
+when Python supplies them. For import errors, `module` identifies the import
+when Python reports a valid dotted name. An existing module can also fail to
+export a requested name.
+The CLI omits the traceback, source line and exception message. Code in the
+handler and its dependencies can still print directly to the console.
+
 Issue a capability with `gateway-token`. Its audience, subject, issue time and expiry
 are authenticated; TTL is 1–3600 seconds. Pass it to the generated client:
 

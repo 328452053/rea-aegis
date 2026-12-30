@@ -19,7 +19,7 @@ from .harden import (
     verify,
 )
 from .protect import keygen, protect as protect_payload, run_native
-from .gateway import export_client, issue_token, serve
+from .gateway import HandlerLoadError, export_client, issue_token, serve
 from .protect import read_key
 
 
@@ -243,5 +243,7 @@ def main(argv: list[str] | None = None) -> int:
         elif isinstance(error, ReceiptFileMismatch):
             details["path"] = error.path
             details["mismatched_fields"] = error.mismatched_fields
+        elif isinstance(error, HandlerLoadError):
+            details["handler_error"] = error.details
         print(json.dumps(details), file=sys.stderr)
         return 2
