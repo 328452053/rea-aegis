@@ -72,6 +72,87 @@ class AuditTests(unittest.TestCase):
         path.write_bytes(b"//# sourceMappingURL=data:application/json;base64,invalid")
         self.assertEqual(exit_status(audit(path), "high"), 2)
 
+    def test_inline_source_markers_keep_first_location_and_prefer_raw_bytes(self):
+        path = self.root / "bundle.js"
+        header = b"-----BEGIN PRIVATE KEY-----"
+        candidate = b"ghp_" + b"x" * 36
+
+        def inline(*sources):
+            data = {"version": 3, "mappings": "", "sourcesContent": sources}
+            return (
+                b"//# sourceMappingURL=data:application/json;base64,"
+                + base64.b64encode(json.dumps(data).encode())
+                + b"\n"
+            )
+
+        first = inline("normal source")
+        second = inline(candidate.decode(), header.decode())
+        bundle = first + second + second + b"// " + header
+        path.write_bytes(bundle)
+        report = audit(path)
+        self.assertCountEqual(
+            [(r["rule"], r["byte_offset"]) for r in report["findings"]],
+            [
+                ("source-map-reference", 2),
+                ("source-map", 2),
+                ("embedded-source", 2),
+                ("credential-candidate", len(first) + 2),
+                ("private-key", bundle.index(header)),
+            ],
+        )
+        limited = audit(path, Limits(total_bytes=len(first)))
+        self.assertEqual(exit_status(limited, "critical"), 2)
+        self.assertEqual(limited["severity_counts"]["critical"], 0)
+        self.assertEqual(limited["severity_counts"]["high"], 1)
+
+    def test_inline_sources_are_checked_separately_from_each_other_and_metadata(self):
+        path = self.root / "bundle.js"
+        data = {
+            "version": 3,
+            "mappings": "",
+            "sources": ["-----BEGIN PRIVATE KEY-----", "two.js", "three.js"],
+            "names": ["ghp_" + "z" * 36],
+            "sourcesContent": ["-----BEGIN ", "PRIVATE KEY-----", None],
+        }
+        path.write_bytes(
+            b"//# sourceMappingURL=data:application/json;base64,"
+            + base64.b64encode(json.dumps(data).encode())
+        )
+        report = audit(path)
+        self.assertEqual(exit_status(report, "critical"), 0)
+        self.assertCountEqual(
+            [r["rule"] for r in report["findings"]],
+            ["source-map-reference", "source-map", "embedded-source"],
+        )
+
+    def test_indexed_inline_marker_preserves_unread_external_section(self):
+        path = self.root / "app.css"
+        data = {
+            "version": 3,
+            "sections": [
+                {
+                    "map": {
+                        "version": 3,
+                        "mappings": "",
+                        "sourcesContent": [
+                            None,
+                            "\ud800",
+                            "-----BEGIN EC PRIVATE KEY-----",
+                        ],
+                    }
+                },
+                {"url": "unread.map"},
+            ],
+        }
+        url = quote_from_bytes(json.dumps(data).encode(), safe="").encode()
+        path.write_bytes(b"/*# sourceMappingURL=data:application/json," + url + b"*/")
+        report = audit(path)
+        self.assertEqual(exit_status(report, "critical"), 2)
+        self.assertEqual(report["errors"], [])
+        rows = {r["rule"]: r for r in report["findings"]}
+        self.assertEqual(rows["private-key"]["byte_offset"], 2)
+        self.assertIn("external sections", rows["unexamined"]["message"])
+
     def test_webpack_footer_does_not_hide_invalid_base64_or_unrelated_escapes(self):
         path = self.root / "bundle.js"
         prefix = b"//# sourceMappingURL=data:application/json;base64,"
