@@ -257,6 +257,54 @@ class CliTests(unittest.TestCase):
                         location = row["locations"][0]["physicalLocation"]
                         self.assertEqual(location["region"]["byteOffset"], len(prefix))
 
+    def test_decoded_map_markers_use_source_pointers_without_leaking_values(self):
+        path = self.root / "bundle.js.map"
+        candidate = "ghp_" + "x" * 36
+        header = "-----BEGIN PRIVATE KEY-----"
+        data = {
+            "version": 3,
+            "mappings": "",
+            "sources": ["omitted.js", "first.js", "second.js"],
+            "sourcesContent": [None, f"/*\n{candidate}\n*/", header],
+        }
+        # An escaped newline leaves a literal 'n' before the candidate in JSON.
+        path.write_bytes(json.dumps(data).replace("BEGIN", r"\u0042EGIN").encode())
+        pointers = {
+            "credential-candidate": "/sourcesContent/1",
+            "private-key": "/sourcesContent/2",
+        }
+        for fmt in ("text", "json", "sarif"):
+            with self.subTest(fmt=fmt):
+                result = self.cli(
+                    "audit", path, "--format", fmt, "--fail-on", "critical"
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                for value in (candidate, "PRIVATE KEY", "first.js", "second.js"):
+                    self.assertNotIn(value, result.stdout + result.stderr)
+                if fmt == "text":
+                    for pointer in pointers.values():
+                        self.assertIn(pointer, result.stdout)
+                    self.assertNotIn("(byte ", result.stdout)
+                elif fmt == "json":
+                    report = json.loads(result.stdout)
+                    self.assertEqual(report["coverage"], "complete")
+                    rows = {r["rule"]: r for r in report["findings"]}
+                    for rule, pointer in pointers.items():
+                        self.assertEqual(rows[rule]["source_pointer"], pointer)
+                        self.assertNotIn("byte_offset", rows[rule])
+                else:
+                    run = json.loads(result.stdout)["runs"][0]
+                    rows = {r["ruleId"]: r for r in run["results"]}
+                    for rule, pointer in pointers.items():
+                        row = rows[rule]
+                        self.assertEqual(row["properties"]["sourcePointer"], pointer)
+                        self.assertIs(
+                            row["properties"]["meetsThreshold"], rule == "private-key"
+                        )
+                        self.assertNotIn(
+                            "region", row["locations"][0]["physicalLocation"]
+                        )
+
     def test_firefox_extension_keeps_zip_findings_and_limits(self):
         package = self.root / "demo.xpi"
         with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as archive:

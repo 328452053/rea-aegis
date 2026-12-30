@@ -183,6 +183,12 @@ With [`inline-source-map`](https://webpack.js.org/configuration/devtool/), a com
 
 Each of these rules reports at most once per member. A direct byte match takes priority, followed by a UTF-16 match. For a match found only in an inline map, the offset points to the start of the map's `# sourceMappingURL` or `@ sourceMappingURL` directive. Reports omit the matched text. The audit does not validate credentials or follow maps inside embedded sources.
 
+### Locating a marker in a separate source map
+
+On the development branch, `rea-aegis audit dist/main.js.map --format json` checks each decoded [`sourcesContent` entry](https://tc39.es/ecma426/#sec-source-map-format). For example, a credential candidate at the start of a line can follow a literal `\n` in the JSON file. Decoding the string restores the line break and the word boundary.
+
+If only the decoded source matches, look for `source_pointer` in JSON or `properties.sourcePointer` in a SARIF result. The text report shows the same [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901.html). For example, `/sections/1/map/sourcesContent/0` identifies the first source slot in the second section's map. These findings omit the byte offset. The audit does not fetch missing sources or external sections.
+
 ### Reviewing unread archive entries
 
 On the development branch, unpacked ASAR files and encrypted ZIP members can trigger filename rules alongside `unexamined`. For example, an entry named `config/.env.production` gets a high-severity `environment-file` finding. The name alone cannot establish what the file contains or whether an ASAR sidecar was distributed. Check the actual release files before drawing conclusions.

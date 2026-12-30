@@ -88,6 +88,10 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 
 私钥标记和凭据候选两条规则在每个文件或归档成员中各最多报告一次。报告优先给出原始字节直接命中的位置，其次是 UTF-16 文本中的位置。仅在内联映射中命中时，偏移量指向该映射的 `# sourceMappingURL` 或 `@ sourceMappingURL` 起点。报告不会输出匹配值。审计不会验证凭据是否有效，也不会递归解析嵌入源码中的映射。
 
+在开发分支中，`rea-aegis audit dist/main.js.map --format json` 还会逐项检查独立映射文件中解码后的 [`sourcesContent`](https://tc39.es/ecma426/#sec-source-map-format)。例如，行首的凭据候选在 JSON 中可能紧跟转义字符 `\n`，解码后才能识别换行处的单词边界。
+
+仅在解码后的源码中命中时，JSON 报告的 `source_pointer` 和 SARIF 结果的 `properties.sourcePointer` 会给出 [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901.html)，文本报告也会显示该位置。例如，`/sections/1/map/sourcesContent/0` 指向第 2 个分段映射中 `sourcesContent` 数组的第 1 项。这类发现不提供字节偏移量。审计器不会下载缺失的源码或外部映射分段。
+
 在开发分支中，`rea-aegis audit app.asar` 会将[包外文件](https://www.electronjs.org/docs/latest/tutorial/asar-archives#adding-unpacked-files-to-asar-archives)在包头中声明的大小计入总字节数。例如，包内 16 字节已全部读取，另有 1,024 字节存放在包外，报告会显示 `examined_bytes=16/1040`。审计不会打开包外文件，覆盖状态为部分覆盖，退出码为 2。要检查实际发布的包外文件，请单独审计 `app.asar.unpacked` 目录。
 
 在开发分支中，运行 `rea-aegis audit extension.xpi --format json` 可逐项检查 [Firefox 扩展包](https://extensionworkshop.com/documentation/publish/package-your-extension/)。同一个包使用 `.zip` 或 `.xpi` 后缀时，检查规则和读取限额相同。例如，`zip[2]/main.js.map` 上的 `embedded-source` 表示第 3 个条目包含原始源码。目录、ZIP 或 ASAR 中的扩展包会触发 `nested-archive` 和部分覆盖（退出码 2），请单独审计扩展包。审计不会安装扩展或验证其签名。

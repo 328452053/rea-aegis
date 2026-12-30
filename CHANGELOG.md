@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Check decoded `sourcesContent` in separate source maps for private-key headers and credential candidates hidden by JSON escapes. Report the matching source's JSON Pointer when no direct byte location exists.
 - Let `harden --remove-source-maps` parse larger maps with an explicit `--max-map-bytes` limit. The default remains 2 MiB per map. Errors identify the oversized file and both byte counts.
 - Detect private-key headers and credential candidates in UTF-16 files with a byte order mark, including Windows PowerShell exports. Report offsets in the original bytes.
 - Report missing paths and directories separately in `harden` errors when one or more `--omit` arguments fail to match input files.
