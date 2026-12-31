@@ -54,7 +54,10 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("--fail-on", choices=list(SEVERITY), default="high")
     defaults = Limits()
     scan.add_argument(
-        "--max-entries", type=budget, default=defaults.files, help="Maximum entries"
+        "--max-entries",
+        type=budget,
+        default=defaults.files,
+        help=f"Maximum entries across the input, including directories (default: {defaults.files})",
     )
     scan.add_argument(
         "--max-file-bytes",

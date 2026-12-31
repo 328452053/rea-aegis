@@ -18,6 +18,7 @@ from .artifacts import (
     ArchiveLimitError,
     Limits,
     Member,
+    TreeEntryLimitError,
     members,
     parse_json,
 )
@@ -369,6 +370,7 @@ def inspect(
 def audit(path: Path, limits: Limits = Limits()) -> dict:
     findings, errors = [], []
     exceeded = {}
+    entry_limit = None
     count = size = examined = 0
     try:
         for member in members(path, limits):
@@ -385,9 +387,17 @@ def audit(path: Path, limits: Limits = Limits()) -> dict:
         NotImplementedError,
         zipfile.BadZipFile,
     ) as error:
-        errors.append(str(error))
+        message = str(error)
         if isinstance(error, ArchiveLimitError):
             exceeded = error.exceeded
+        elif isinstance(error, TreeEntryLimitError):
+            # Only audit exposes this option. Hardening shares the directory reader.
+            message += " Check --max-entries."
+            entry_limit = {
+                "directory": error.directory,
+                "minimum_entries": error.minimum_entries,
+            }
+        errors.append(message)
     partial = bool(errors) or any(
         row["rule"] in ("unexamined", "nested-archive") for row in findings
     )
@@ -409,6 +419,8 @@ def audit(path: Path, limits: Limits = Limits()) -> dict:
     }
     if exceeded:
         report["exceeded_limits"] = exceeded
+    if entry_limit:
+        report["entry_limit"] = entry_limit
     return report
 
 
@@ -445,6 +457,12 @@ def sarif(report: dict) -> dict:
         invocation.setdefault("properties", {})["exceededLimits"] = report[
             "exceeded_limits"
         ]
+    if "entry_limit" in report:
+        limit = report["entry_limit"]
+        invocation.setdefault("properties", {})["entryLimit"] = {
+            "directory": limit["directory"],
+            "minimumEntries": limit["minimum_entries"],
+        }
 
     def result_properties(row: dict) -> dict:
         # High and critical share "error", while low and note share "note".

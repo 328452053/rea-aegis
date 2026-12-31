@@ -656,6 +656,44 @@ class CliTests(unittest.TestCase):
         self.assertEqual(report["members"], 2)
         self.assertNotIn("exceeded_limits", report)
 
+    def test_entry_limit_locates_stopped_directory_without_claiming_a_total(self):
+        (self.root / ".env").write_bytes(b"demo")
+        folder = self.root / "app" / "static"
+        folder.mkdir(parents=True)
+        for name in ("one", "two", "three"):
+            (folder / name).touch()
+        for fmt in ("text", "json", "sarif"):
+            with self.subTest(fmt=fmt):
+                result = self.cli(
+                    "audit", self.root, "--max-entries", 3, "--format", fmt
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("--max-entries", result.stdout)
+                self.assertIn("app/static", result.stdout)
+                self.assertIn("at least 4 entries", result.stdout)
+                self.assertIn("environment-file", result.stdout)
+                if fmt == "json":
+                    report = json.loads(result.stdout)
+                    self.assertEqual(report["members"], 3)
+                    self.assertEqual(report["examined_bytes"], 4)
+                    self.assertEqual(report["limits"]["files"], 3)
+                    self.assertEqual(
+                        report["entry_limit"],
+                        {"directory": "app/static", "minimum_entries": 4},
+                    )
+                elif fmt == "sarif":
+                    run = json.loads(result.stdout)["runs"][0]
+                    invocation = run["invocations"][0]
+                    self.assertFalse(invocation["executionSuccessful"])
+                    self.assertEqual(invocation["exitCode"], 2)
+                    self.assertEqual(
+                        invocation["properties"]["entryLimit"],
+                        {"directory": "app/static", "minimumEntries": 4},
+                    )
+        retry = self.cli("audit", self.root, "--max-entries", 6, "--format", "json")
+        self.assertEqual(retry.returncode, 1, retry.stderr)
+        self.assertNotIn("entry_limit", json.loads(retry.stdout))
+
     def test_zip_directory_reports_both_exceeded_limits_before_reading_members(self):
         path = self.root / "dist.zip"
         with zipfile.ZipFile(path, "w") as archive:

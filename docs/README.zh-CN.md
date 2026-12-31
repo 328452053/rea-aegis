@@ -74,6 +74,10 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 
 文件未读完时，JSON 会在对应条目中记录该文件的 `examined_bytes` 和 `declared_bytes`。若触发读取上限，`limited_by` 会列出 `limits` 中对应的 `file_bytes`、`total_bytes` 或两者。SARIF 在每条结果的 `properties` 中使用 `examinedBytes`、`declaredBytes` 和 `limitedBy`。调整这些上限无法读取 ZIP 加密条目或 ASAR 包外文件。
 
+开发分支的 `--max-entries` 对整个目录树生效，文件和子目录都计入条目数，根目录除外。例如，`app` 下有 `main.js` 和一个含 4 个文件的 `static` 子目录。运行 `rea-aegis audit app --max-entries 3 --format json` 会在列出 `static` 的内容时停止，返回 2。此时 `entry_limit.directory` 为 `static`，`entry_limit.minimum_entries` 为 4。若停在根目录，路径为 `.`。
+
+文件系统读取器发现第一个超限条目就会停止。同样的目录打成 [ASAR](https://github.com/electron/asar) 后，包头已列出 4 个子文件，已知下限可达 6。未遍历的目录里还可能有更多文件。调整上限时可将下限与 `limits.files` 对照，`members` 只统计已处理的条目。SARIF 在 `runs[0].invocations[0].properties.entryLimit` 中记录 `directory` 和 `minimumEntries`。
+
 在开发分支中，如果 ZIP 里有 `a.txt` 和 `b.txt` 两个条目，中央目录占 102 字节，运行 `rea-aegis audit release.zip --max-entries 1 --max-header-bytes 101` 会同时指出这两项超限。此时尚未检查任何成员，退出码为 2。可将 JSON 的 `exceeded_limits` 与配置值 `limits` 对照。这个例子中，前者为 `{"files": 2, "header_bytes": 102}`。SARIF 在 `runs[0].invocations[0].properties.exceededLimits` 中记录相同的值。
 
 报告只列出导致当前检查停止的超限项。ZIP 文件本身过大时，`archive_bytes` 给出文件大小，此时尚未读取中央目录。复制的 Python 应用包通过中央目录检查后，还会核对解释器行与目录的合计大小。ASAR 的 `header_bytes` 取自包头声明的 JSON 长度。归档声明值尚未核实，请根据可用资源决定是否提高上限。

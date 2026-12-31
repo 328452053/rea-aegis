@@ -73,6 +73,19 @@ class ArchiveLimitError(ArtifactError):
         self.exceeded = exceeded
 
 
+class TreeEntryLimitError(ArtifactError):
+    """Enumeration stopped with only a lower bound on the tree size."""
+
+    def __init__(self, directory: str, limit: int, minimum_entries: int):
+        unit = "entry" if minimum_entries == 1 else "entries"
+        super().__init__(
+            f"Entry limit exceeded ({limit}) while listing {directory!r}. "
+            f"Counted at least {minimum_entries} {unit} across the tree."
+        )
+        self.directory = directory
+        self.minimum_entries = minimum_entries
+
+
 def _check_archive_limits(label: str, limits: Limits, **observed: int) -> None:
     exceeded = {}
     details = []
@@ -149,7 +162,11 @@ def directory_members(root: Path, limits: Limits) -> Iterator[Member]:
                 # visited in other directories. Never materialize an entire
                 # oversized directory just to discover it exceeds the budget.
                 if count + len(children) >= limits.files:
-                    raise ArtifactError(f"Entry limit exceeded ({limits.files})")
+                    raise TreeEntryLimitError(
+                        directory.relative_to(root).as_posix(),
+                        limits.files,
+                        count + len(children) + 1,
+                    )
                 children.append(item)
             children.sort(key=lambda item: item.name)
         for item in children:
@@ -342,8 +359,10 @@ def asar_members(path: Path, limits: Limits) -> Iterator[Member]:
                 children = node["files"]
                 if not isinstance(children, dict):
                     raise ArtifactError("ASAR directory is invalid")
-                if len(children) > limits.files - count - len(pending):
-                    raise ArtifactError("ASAR entry limit exceeded")
+                # Count pending siblings once, without descending into them.
+                minimum = count + len(pending) + len(children)
+                if minimum > limits.files:
+                    raise TreeEntryLimitError(name or ".", limits.files, minimum)
                 for child in reversed(children):
                     # JSON escapes may decode to lone surrogates, unlike UTF-8 names.
                     child.encode("utf-8")
