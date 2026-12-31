@@ -191,7 +191,11 @@ On the development branch, `rea-aegis audit dist/main.js --format json` recogniz
 
 With [`inline-source-map`](https://webpack.js.org/configuration/devtool/), a comment removed by minification can survive in the map's `sourcesContent`. The development branch checks each embedded source for private-key markers and credential candidates. For example, `rea-aegis audit dist/main.js --fail-on critical` exits with code 1 on a complete scan if a private-key header appears only in the encoded source.
 
-Each of these rules reports at most once per member. A direct byte match takes priority, followed by a UTF-16 match. For a match found only in an inline map, the offset points to the start of the map's `# sourceMappingURL` or `@ sourceMappingURL` directive. Reports omit the matched text. The audit does not validate credentials or follow maps inside embedded sources.
+Each of these rules reports at most once per member. A direct byte match takes priority, followed by a UTF-16 match. For a match found only in an inline map, the offset points to the start of the map's `# sourceMappingURL` or `@ sourceMappingURL` directive.
+
+Two findings can share that offset and come from different sources. Decode the map at that offset and use the [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901.html) in `source_pointer` (JSON), `properties.sourcePointer` (SARIF) or the text message. For example, `/sourcesContent/2` identifies the third entry. Look up `sources[2]` in the same map for its [source name](https://tc39.es/ecma426/#sec-source-map-format). The pointer identifies the first matching entry for that rule in document order.
+
+Reports omit the original source names and matched text. The audit does not validate credentials or follow maps inside embedded sources.
 
 ### Locating a marker in a separate source map
 

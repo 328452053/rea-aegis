@@ -87,8 +87,8 @@ class AuditTests(unittest.TestCase):
             )
 
         first = inline("normal source")
-        second = inline(candidate.decode(), header.decode())
-        bundle = first + second + second + b"// " + header
+        second = inline(None, candidate.decode(), header.decode(), candidate.decode())
+        bundle = first + second + inline(candidate.decode()) + b"// " + header
         path.write_bytes(bundle)
         report = audit(path)
         self.assertCountEqual(
@@ -100,6 +100,14 @@ class AuditTests(unittest.TestCase):
                 ("credential-candidate", len(first) + 2),
                 ("private-key", bundle.index(header)),
             ],
+        )
+        self.assertEqual(
+            {
+                r["rule"]: r["source_pointer"]
+                for r in report["findings"]
+                if "source_pointer" in r
+            },
+            {"credential-candidate": "/sourcesContent/1"},
         )
         limited = audit(path, Limits(total_bytes=len(first)))
         self.assertEqual(exit_status(limited, "critical"), 2)
@@ -152,7 +160,27 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(report["errors"], [])
         rows = {r["rule"]: r for r in report["findings"]}
         self.assertEqual(rows["private-key"]["byte_offset"], 2)
+        self.assertEqual(
+            rows["private-key"]["source_pointer"], "/sections/0/map/sourcesContent/2"
+        )
         self.assertIn("external sections", rows["unexamined"]["message"])
+
+    def test_inline_pointer_selects_first_nested_match_in_document_order(self):
+        leaf = {
+            "version": 3,
+            "mappings": "",
+            "sourcesContent": ["-----BEGIN PRIVATE KEY-----"],
+        }
+        nested = {"version": 3, "sections": [{"map": leaf}]}
+        data = {"version": 3, "sections": [{"map": nested}, {"map": leaf}]}
+        raw = b"//# sourceMappingURL=data:application/json;base64," + base64.b64encode(
+            json.dumps(data).encode()
+        )
+        rows = inspect(Member("app.js", len(raw), raw))
+        self.assertEqual(
+            [r["source_pointer"] for r in rows if r["rule"] == "private-key"],
+            ["/sections/0/map/sections/0/map/sourcesContent/0"],
+        )
 
     def test_decoded_map_markers_prefer_direct_bytes_and_keep_the_first_source(self):
         token = "ghp_" + "z" * 36

@@ -149,8 +149,8 @@ def source_map_contents(
         sections = item.get("sections")
         if not isinstance(sections, list):
             continue
-        # Select the first pointer in document order. Preserve the existing
-        # callback order for inline maps, which share a single byte offset.
+        # Select the first pointer in document order. Keep the original
+        # traversal order for callers using only the source text callback.
         indices = range(len(sections))
         for index in reversed(indices) if on_source_at is not None else indices:
             section = sections[index]
@@ -301,16 +301,18 @@ def inspect(
                 add(rule, detail, at)
                 matched_rules.add(rule)
 
-        def inspect_source(source: str):
+        def inspect_source(source: str, pointer: str):
             # Scan one original at a time. Never expand maps inside sources.
-            data = source.encode("utf-8", errors="surrogatepass")
-            for expression, rule in SENSITIVE_RULES:
-                if rule not in matched_rules and expression.search(data):
-                    add_inline(
+            for expression, rule in TEXT_SENSITIVE_RULES:
+                if rule not in matched_rules and expression.search(source):
+                    row = add(
                         rule,
+                        f"{RULES[rule][1]} Found at {pointer} in the inline source map. "
+                        "Offset points to the map directive.",
                         at,
-                        f"{RULES[rule][1]} Offset points to the inline source map containing the match.",
                     )
+                    row["source_pointer"] = pointer
+                    matched_rules.add(rule)
 
         for inline in INLINE_MAP.finditer(member.data):
             parsed = inline_source_map(inline.group(1))
@@ -322,7 +324,7 @@ def inspect(
             else:
                 add_inline("source-map", at, "Inline v3 source map is attached.")
                 embedded, external = source_map_contents(
-                    parsed, on_source=inspect_source
+                    parsed, on_source_at=inspect_source
                 )
                 if embedded:
                     add_inline("embedded-source", at)
