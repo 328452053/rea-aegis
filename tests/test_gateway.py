@@ -281,7 +281,23 @@ def evaluate(value):
             self.assertEqual(request(headers, data)[0], 429)
             self.assertEqual(len(called), 1)
             self.assertEqual(request(headers, "x" * 8193)[0], 413)
-            self.assertEqual(request(headers, '{"nonce":"a","input":NaN}')[0], 400)
+            # A valid envelope isolates number parsing. Reuse its nonce to
+            # confirm invalid inputs never reach the guard or the handler.
+            template = (
+                '{"nonce":"' + "b" * 32 + '","input":{"amount":3.5,"samples":[VALUE]}}'
+            )
+            for value in ("NaN", "Infinity", "-Infinity", "1e400", "-1e400"):
+                with self.subTest(value=value):
+                    self.assertEqual(
+                        request(headers, template.replace("VALUE", value)),
+                        (400, {"error": "Invalid bounded JSON request"}),
+                    )
+            self.assertEqual(len(called), 1)
+            self.assertEqual(
+                request(headers, template.replace("VALUE", "1e308")),
+                (200, {"result": {"total": 24.5}}),
+            )
+            self.assertEqual(called[1], {"amount": 3.5, "samples": [1e308]})
         finally:
             server.shutdown()
             server.server_close()

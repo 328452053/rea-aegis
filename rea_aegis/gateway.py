@@ -7,6 +7,7 @@ import hmac
 import heapq
 import importlib.util
 import json
+import math
 import re
 import sys
 import threading
@@ -170,6 +171,14 @@ class GatewayServer(ThreadingHTTPServer):
             self.slots.release()
 
 
+def _request_float(text: str) -> float:
+    # Valid JSON exponents can overflow float() without calling parse_constant.
+    value = float(text)
+    if not math.isfinite(value):
+        raise ArtifactError("Gateway input contains a non-finite number")
+    return value
+
+
 class GatewayHandler(BaseHTTPRequestHandler):
     # StreamRequestHandler.setup applies this before request lines or headers.
     timeout = 5
@@ -215,7 +224,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
             data = self.rfile.read(int(lengths[0]))
             if len(data) != int(lengths[0]):
                 raise ArtifactError("Truncated request")
-            request = parse_json(data)
+            request = parse_json(data, parse_float=_request_float)
             if (
                 not isinstance(request, dict)
                 or set(request) != {"nonce", "input"}
@@ -259,12 +268,23 @@ def export_client(endpoint: str, output: Path) -> dict:
     ):
         raise ArtifactError("Use HTTPS, or HTTP on a loopback host for local testing")
     code = """import {randomBytes} from "node:crypto";
+import {isNumberObject} from "node:util/types";
+
+function checkNumber(_key, value) {
+  // JSON.stringify otherwise writes NaN and infinities as null.
+  const item = isNumberObject(value) ? +value : value;
+  if (typeof item === "number" && !Number.isFinite(item)) {
+    throw new TypeError("Gateway input contains a non-finite number");
+  }
+  return item;
+}
+
 export async function evaluate(input, token = process.env.REA_AEGIS_TOKEN) {
   if (!token) throw new Error("A short-lived capability token is required");
   const response = await fetch(ENDPOINT, {
     method: "POST", signal: AbortSignal.timeout(10000),
     headers: {"Authorization": "Bearer " + token, "Content-Type": "application/json"},
-    body: JSON.stringify({nonce: randomBytes(16).toString("hex"), input})
+    body: JSON.stringify({nonce: randomBytes(16).toString("hex"), input}, checkNumber)
   });
   let body;
   try {

@@ -1050,6 +1050,53 @@ class CliTests(unittest.TestCase):
         )
 
     @unittest.skipUnless(shutil.which("node"), "Node.js required for the ESM client")
+    def test_gateway_client_rejects_nonfinite_numbers_before_fetch(self):
+        exported = self.cli(
+            "gateway-client",
+            "http://127.0.0.1:8765/v1/evaluate",
+            self.root / "client.mjs",
+        )
+        self.assertEqual(exported.returncode, 0, exported.stderr)
+        program = """
+import assert from "node:assert/strict";
+import {evaluate} from "./client.mjs";
+
+let calls = 0;
+globalThis.fetch = async (_, options) => {
+  calls++;
+  const {input} = JSON.parse(options.body);
+  return Response.json({result: input});
+};
+for (const input of [
+  NaN, Infinity, -Infinity, {samples: [1, NaN]}, new Number(Infinity),
+  {reading: {toJSON() { return -Infinity; }}}
+]) {
+  await assert.rejects(evaluate(input, "fixture"), {
+    name: "TypeError", message: "Gateway input contains a non-finite number"
+  });
+}
+assert.equal(calls, 0);
+let reads = 0;
+const input = {get samples() {
+  reads++;
+  return [null, 0, -2.5, Number.MAX_VALUE, new Number(7), "NaN"];
+}};
+assert.deepEqual(await evaluate(input, "fixture"), {
+  samples: [null, 0, -2.5, Number.MAX_VALUE, 7, "NaN"]
+});
+assert.equal(reads, 1);
+assert.equal(calls, 1);
+"""
+        result = subprocess.run(
+            [shutil.which("node"), "--input-type=module", "-e", program],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js required for the ESM client")
     def test_gateway_client_distinguishes_http_errors_and_missing_results(self):
         exported = self.cli(
             "gateway-client",

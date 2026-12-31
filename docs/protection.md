@@ -89,6 +89,19 @@ import { evaluate } from './client.mjs';
 const result = await evaluate({ quantity: 3 });
 ```
 
+### Checking numeric inputs
+
+On the development branch, newly generated clients reject `NaN`, `Infinity`
+and `-Infinity` with a `TypeError` before sending the request. For example,
+`await evaluate({readings: [1, 0 / 0]})` would otherwise send `[1, null]`
+under the usual [JSON.stringify rules](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/stringify).
+An explicit `null` remains valid. Regenerate existing clients to pick up the
+check. Once a client has sent `null`, the server cannot infer its origin.
+
+The server returns HTTP 400 if a JSON number such as `1e400` overflows to
+infinity during request decoding. The handler is never called in this case.
+Check application-specific ranges and precision requirements in the handler.
+
 ### Handling client responses
 
 Clients generated on the development branch expect a successful HTTP response

@@ -8,6 +8,7 @@ import re
 import stat
 import struct
 import zipfile
+from collections.abc import Callable
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -286,12 +287,17 @@ def unique_object(pairs: list[tuple[str, object]]) -> dict:
     return result
 
 
-def parse_json(data: bytes) -> object:
+def parse_json(
+    data: bytes, *, parse_float: Callable[[str], float] | None = None
+) -> object:
     def reject_constant(_value: str):
         raise ArtifactError("Non-finite values are not JSON numbers")
 
     return json.loads(
-        data, object_pairs_hook=unique_object, parse_constant=reject_constant
+        data,
+        object_pairs_hook=unique_object,
+        parse_constant=reject_constant,
+        parse_float=parse_float,
     )
 
 
