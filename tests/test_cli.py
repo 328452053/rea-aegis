@@ -583,6 +583,33 @@ class CliTests(unittest.TestCase):
                     ],
                 )
 
+    def test_windows_zip_paths_expose_environment_and_debug_files_on_every_host(self):
+        path = self.root / "release.zip"
+        with zipfile.ZipFile(path, "w") as archive:
+            for name in (
+                r"config\.env.production",
+                r"Widget.dSYM\Contents/Resources\DWARF\Widget",
+                r"config\.env.example",
+                "Widget.dSYM\\",
+            ):
+                # ZipInfo's constructor converts backslashes on Windows.
+                entry = zipfile.ZipInfo()
+                entry.filename = name
+                archive.writestr(entry, b"" if name.endswith("\\") else b"demo")
+        result = self.cli("audit", path, "--format", "json")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["coverage"], "complete")
+        self.assertEqual(report["members"], 4)
+        self.assertEqual(report["examined_bytes"], 12)
+        self.assertEqual(
+            [(row["rule"], row["path"]) for row in report["findings"]],
+            [
+                ("environment-file", "zip[0]/config/.env.production"),
+                ("debug-sidecar", "zip[1]/Widget.dSYM/Contents/Resources/DWARF/Widget"),
+            ],
+        )
+
     def test_unread_archive_names_keep_encrypted_zip_findings_in_sarif(self):
         path = self.root / "release.zip"
         marker = b"-----BEGIN PRIVATE KEY-----"

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Detect environment files and debug sidecars in ZIPs with Windows-style paths on every platform. Reports use forward slashes and retain each entry's ordinal.
 - Diagnose coroutine, generator and async generator handlers before `gateway-serve` opens its listener. The CLI identifies the selected handler in a JSON error and exits with code 2.
 - Report embedded sources and decoded markers in separate `.map` files saved with the HTTP `)]}'` prefix. Byte offsets still refer to the original file. Automatic removal rules are unchanged.
 - Keep findings from readable members when a shorter or removed interpreter line shifts a copied Python zip application's directory earlier than recorded. Report the byte difference and retain partial coverage (exit 2).

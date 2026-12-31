@@ -82,6 +82,8 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 
 报告只列出导致当前检查停止的超限项。ZIP 文件本身过大时，`archive_bytes` 给出文件大小，此时尚未读取中央目录。复制的 Python 应用包通过中央目录检查后，还会核对解释器行与目录的合计大小。ASAR 的 `header_bytes` 取自包头声明的 JSON 长度。归档声明值尚未核实，请根据可用资源决定是否提高上限。
 
+开发分支在所有平台上都把 ZIP 成员名中的反斜杠视为目录分隔符。例如，[旧版 .NET Framework 生成的 ZIP](https://learn.microsoft.com/en-us/dotnet/framework/migration-guide/mitigation-ziparchiveentry-fullname-path-separator) 中的 `config\.env.production` 在 Linux 上也会触发 `environment-file`。如果下一项是 `config/.env.production`，报告会用 `zip[0]/config/.env.production` 和 `zip[1]/config/.env.production` 区分两项，审计仍会分别读取原始成员。即使打包者本想将反斜杠作为普通字符，ZIP 审计也沿用这一约定。直接扫描文件系统时的路径处理保持不变。
+
 在开发分支中，如果 ZIP 成员解压或 CRC 校验失败，审计会停止，报告部分覆盖并返回 2。文本错误、JSON 的 `errors` 和 SARIF 的调用通知会标出出错的成员。例如，`zip[1]/bundle.js.map` 代表第 2 项，序号从 0 开始，可区分同名条目。报告只保留出错前已处理条目的发现和字节统计。
 
 检查使用 [Zstandard 压缩的 ZIP 成员](https://docs.python.org/3.14/library/zipfile.html#zipfile.ZIP_ZSTANDARD)时，请使用包含可选模块 [`compression.zstd`](https://docs.python.org/3.14/library/compression.zstd.html) 的 Python 3.14 或更高版本。运行环境不支持对应的压缩方法时，完好的归档也可能只能部分扫描。
