@@ -149,4 +149,6 @@ rea-aegis run-native ./protected/app.aegis --key-file ../operator/master.key -- 
 
 开发分支的 `gateway-client` 新生成的客户端遇到 `NaN`、`Infinity` 或 `-Infinity` 时会在发送前抛出 `TypeError`，避免这些数值被静默转换成 `null`。显式传入的 `null` 仍然有效。已有客户端需要重新生成，因为服务端无法还原已经转换成 `null` 的数值。若请求中的 `1e400` 等数字在解析时溢出为无穷大，服务端会在调用业务函数前返回 HTTP 400。详见[数值输入说明](protection.md#checking-numeric-inputs)。
 
+新生成的客户端会按 UTF-8 字节数检查完整 JSON 请求体，包含 `nonce`、字段名和转义字符。上限为 8,192 字节。例如，传入 `"界".repeat(3000)` 时，请求体共 9,055 字节。客户端在发送前抛出 `RangeError`，可查看 `error.requestBytes` 和 `error.maxRequestBytes`。请求未发出，因此没有 HTTP 状态码。已有客户端需要重新生成，详见[请求大小说明](protection.md#checking-request-size)。
+
 开发分支的 `gateway-client` 新生成的客户端会在 HTTP 响应错误中提供 `error.status`。例如，网关返回空的 503 响应时可以直接判断状态码。成功响应必须包含 JSON 字段 `result`，其值可以是 `null`、`false` 或 `0`。网络中断或超时仍可能没有状态码。已有客户端需要重新生成到新文件，详见[响应处理说明](protection.md#handling-client-responses)。

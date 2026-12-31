@@ -22,6 +22,8 @@ from .artifacts import ArtifactError, parse_json
 from .harden import canonical
 from .protect import read_key
 
+MAX_REQUEST_BYTES = 8192
+
 
 def _b64(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
@@ -216,9 +218,11 @@ class GatewayHandler(BaseHTTPRequestHandler):
             self.headers.get("Transfer-Encoding") is not None
             or len(lengths) != 1
             or not re.fullmatch(r"[0-9]{1,5}", lengths[0])
-            or not 1 <= int(lengths[0]) <= 8192
+            or not 1 <= int(lengths[0]) <= MAX_REQUEST_BYTES
         ):
-            self._reply(413, {"error": "Use one Content-Length in 1..8192"})
+            self._reply(
+                413, {"error": f"Use one Content-Length in 1..{MAX_REQUEST_BYTES}"}
+            )
             return
         try:
             data = self.rfile.read(int(lengths[0]))
@@ -267,8 +271,11 @@ def export_client(endpoint: str, output: Path) -> dict:
         )
     ):
         raise ArtifactError("Use HTTPS, or HTTP on a loopback host for local testing")
-    code = """import {randomBytes} from "node:crypto";
+    code = """import {Buffer} from "node:buffer";
+import {randomBytes} from "node:crypto";
 import {isNumberObject} from "node:util/types";
+
+const maxRequestBytes = REQUEST_LIMIT;
 
 function checkNumber(_key, value) {
   // JSON.stringify otherwise writes NaN and infinities as null.
@@ -281,10 +288,16 @@ function checkNumber(_key, value) {
 
 export async function evaluate(input, token = process.env.REA_AEGIS_TOKEN) {
   if (!token) throw new Error("A short-lived capability token is required");
+  const bodyText = JSON.stringify({nonce: randomBytes(16).toString("hex"), input}, checkNumber);
+  const requestBytes = Buffer.byteLength(bodyText, "utf8");
+  if (requestBytes > maxRequestBytes) {
+    const message = `Gateway request is ${requestBytes} bytes (maximum ${maxRequestBytes})`;
+    throw Object.assign(new RangeError(message), {requestBytes, maxRequestBytes});
+  }
   const response = await fetch(ENDPOINT, {
     method: "POST", signal: AbortSignal.timeout(10000),
     headers: {"Authorization": "Bearer " + token, "Content-Type": "application/json"},
-    body: JSON.stringify({nonce: randomBytes(16).toString("hex"), input}, checkNumber)
+    body: bodyText
   });
   let body;
   try {
@@ -302,7 +315,9 @@ export async function evaluate(input, token = process.env.REA_AEGIS_TOKEN) {
     : `${summary} (HTTP ${status})`;
   throw Object.assign(new Error(message), {status});
 }
-""".replace("ENDPOINT", json.dumps(endpoint))
+""".replace("REQUEST_LIMIT", str(MAX_REQUEST_BYTES)).replace(
+        "ENDPOINT", json.dumps(endpoint)
+    )
     with output.open("x", encoding="utf-8") as stream:
         stream.write(code)
     return {"output": str(output), "endpoint": endpoint, "server_logic_shipped": False}
