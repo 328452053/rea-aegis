@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Show where a directory or ASAR audit hit `--max-entries` and how many entries were known at that point. Text, JSON and SARIF distinguish the lower bound from the processed member count.
 - Detect source map references and inspect inline maps in BOM-marked UTF-16 exports. Findings retain the directive's byte offset in the original member.
 - Reject non-finite numbers in newly generated gateway clients before JSON serialization can turn them into `null`. Reject request numbers that overflow to infinity on the server before calling the handler.
 - Inspect standalone NuGet `.snupkg` symbol packages with the bounded ZIP reader and mark nested copies as partial coverage. Flag `.cs`, `.fs` and `.vb` source attachments by filename, including in legacy `.symbols.nupkg` packages.

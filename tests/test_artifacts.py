@@ -46,7 +46,10 @@ class LimitTests(unittest.TestCase):
         self.assertEqual(closed, [True])
         self.assertEqual(report["members"], 0)
         self.assertEqual(exit_status(report, "critical"), 2)
-        self.assertIn("Entry limit exceeded (3)", report["errors"])
+        self.assertEqual(
+            report["entry_limit"], {"directory": ".", "minimum_entries": 4}
+        )
+        self.assertIn("at least 4 entries", report["errors"][0])
 
     def test_entry_budget_is_shared_across_directories(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -56,6 +59,9 @@ class LimitTests(unittest.TestCase):
             (root / "top").touch()
             report = audit(root, Limits(files=2))
             self.assertEqual(exit_status(report, "critical"), 2)
+            self.assertEqual(
+                report["entry_limit"], {"directory": "nested", "minimum_entries": 3}
+            )
             rows = list(directory_members(root, Limits(files=3)))
             self.assertEqual(
                 [row.path for row in rows], ["nested", "top", "nested/child"]
@@ -66,5 +72,7 @@ class LimitTests(unittest.TestCase):
             root = Path(directory)
             self.assertEqual(list(directory_members(root, Limits(files=0))), [])
             (root / "file").touch()
-            with self.assertRaises(ArtifactError):
+            with self.assertRaises(ArtifactError) as raised:
                 list(directory_members(root, Limits(files=0)))
+            self.assertIn("at least 1 entry", str(raised.exception))
+            self.assertNotIn("--max-entries", str(raised.exception))

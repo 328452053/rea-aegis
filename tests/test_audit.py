@@ -905,14 +905,38 @@ class AuditTests(unittest.TestCase):
         )
         report = audit(path, replace(Limits(), files=1))
         self.assertEqual(report["members"], 0)
-        self.assertEqual(report["errors"], ["ASAR entry limit exceeded"])
+        self.assertEqual(
+            report["entry_limit"], {"directory": ".", "minimum_entries": 2}
+        )
+        self.assertIn("--max-entries", report["errors"][0])
         admitted = audit(path, replace(Limits(), files=2))
         self.assertEqual(admitted["members"], 2)
         self.assertEqual(admitted["coverage"], "complete")
+        self.assertNotIn("entry_limit", admitted)
         path.write_bytes(
             asar({"files": {"dir": {"files": {"a": {"offset": "0", "size": 0}}}}})
         )
         self.assertEqual(audit(path, replace(Limits(), files=2))["members"], 2)
+
+    def test_asar_entry_minimum_includes_pending_siblings_without_visiting_them(self):
+        path = self.root / "app.asar"
+        empty = {"offset": "0", "size": 0}
+        tree = {
+            "files": {
+                "first.js": empty,
+                "static": {"files": {"a": empty, "b": empty, "c": empty}},
+                "pending": {"files": {"unvisited": empty}},
+            }
+        }
+        path.write_bytes(asar(tree))
+        report = audit(path, Limits(files=4))
+        self.assertEqual(exit_status(report, "high"), 2)
+        self.assertEqual(report["members"], 1)
+        self.assertEqual(
+            report["entry_limit"], {"directory": "static", "minimum_entries": 6}
+        )
+        self.assertNotIn("unvisited", json.dumps(report))
+        self.assertEqual(audit(path, Limits(files=7))["members"], 7)
 
     def test_asar_out_of_bounds_and_unsafe_name_are_rejected(self):
         path = self.root / "app.asar"
