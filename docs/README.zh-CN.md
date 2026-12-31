@@ -141,4 +141,6 @@ rea-aegis run-native ./protected/app.aegis --key-file ../operator/master.key -- 
 
 加载 `.py` 模块或查找函数时遇到 `SyntaxError` 或 `ImportError`（含子类），命令也会在监听端口前以退出码 2 结束。标准错误流中的 JSON 用 `handler_error.type` 标明错误类型。根据 Python 提供的信息，语法错误可附带文件名、行号和列号（`file`、`line`、`column`），导入错误可附带符合 Python 标识符规则的模块名（`module`）。命令会省略回溯、源码行和异常原文。处理模块及其依赖自行打印的内容仍会显示。
 
+开发分支的 `gateway-client` 新生成的客户端遇到 `NaN`、`Infinity` 或 `-Infinity` 时会在发送前抛出 `TypeError`，避免这些数值被静默转换成 `null`。显式传入的 `null` 仍然有效。已有客户端需要重新生成，因为服务端无法还原已经转换成 `null` 的数值。若请求中的 `1e400` 等数字在解析时溢出为无穷大，服务端会在调用业务函数前返回 HTTP 400。详见[数值输入说明](protection.md#checking-numeric-inputs)。
+
 开发分支的 `gateway-client` 新生成的客户端会在 HTTP 响应错误中提供 `error.status`。例如，网关返回空的 503 响应时可以直接判断状态码。成功响应必须包含 JSON 字段 `result`，其值可以是 `null`、`false` 或 `0`。网络中断或超时仍可能没有状态码。已有客户端需要重新生成到新文件，详见[响应处理说明](protection.md#handling-client-responses)。

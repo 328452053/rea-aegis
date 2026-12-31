@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reject non-finite numbers in newly generated gateway clients before JSON serialization can turn them into `null`. Reject request numbers that overflow to infinity on the server before calling the handler.
 - Inspect standalone NuGet `.snupkg` symbol packages with the bounded ZIP reader and mark nested copies as partial coverage. Flag `.cs`, `.fs` and `.vb` source attachments by filename, including in legacy `.symbols.nupkg` packages.
 - Locate private-key markers and credential candidates inside inline source maps. Reports now identify the first matching `sourcesContent` entry and retain the byte offset of the map directive.
 - Report missing and unexpected files and directories together in `verify` errors. Include exact counts and up to ten sorted relative paths per group in the JSON on stderr.
