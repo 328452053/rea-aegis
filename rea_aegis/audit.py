@@ -107,9 +107,17 @@ def inline_source_map(url: bytes) -> dict | None:
     return source_map(data)
 
 
-def source_map(data: bytes) -> dict | None:
+def source_map(data: bytes, *, allow_http_prefix: bool = False) -> dict | None:
     try:
-        value = parse_json(data)
+        if allow_http_prefix and data.startswith(b")]}'"):
+            # ECMA-426 FetchSourceMap leaves the first CR or LF as whitespace
+            # and decodes the rest as UTF-8. Only separate-map audits opt in.
+            newline = re.search(rb"[\r\n]", data)
+            if newline is None:
+                return None
+            value = parse_json(data[newline.start() :].decode("utf-8"))
+        else:
+            value = parse_json(data)
     except (ValueError, UnicodeError, RecursionError):
         return None
     if (
@@ -288,7 +296,7 @@ def inspect(
     name = path.name.lower()
     source_hits: dict[str, str] = {}
     if name.endswith(".map"):
-        parsed = source_map(member.data)
+        parsed = source_map(member.data, allow_http_prefix=True)
         if parsed is not None:
             # JSON escapes can hide a marker or change its word boundaries.
             def record_source(source: str, pointer: str):

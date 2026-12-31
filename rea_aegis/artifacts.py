@@ -318,7 +318,7 @@ def unique_object(pairs: list[tuple[str, object]]) -> dict:
 
 
 def parse_json(
-    data: bytes, *, parse_float: Callable[[str], float] | None = None
+    data: bytes | str, *, parse_float: Callable[[str], float] | None = None
 ) -> object:
     def reject_constant(_value: str):
         raise ArtifactError("Non-finite values are not JSON numbers")

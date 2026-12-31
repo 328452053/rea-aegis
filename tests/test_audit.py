@@ -55,6 +55,55 @@ class AuditTests(unittest.TestCase):
         )
         self.assertEqual(exit_status(report, "high"), 1)
 
+    def test_http_map_prefix_preserves_original_byte_positions_and_limits(self):
+        path = self.root / "bundle.js.map"
+        marker = b"-----BEGIN PRIVATE KEY-----"
+        body = source_map().replace(b"export const", marker)
+        for ending in (b"\r", b"\n", b"\r\n"):
+            with self.subTest(ending=ending):
+                data = b")]}' extra" + ending + body
+                path.write_bytes(data)
+                report = audit(path, Limits(file_bytes=len(data)))
+                self.assertEqual(exit_status(report, "critical"), 1)
+                self.assertEqual(report["examined_bytes"], len(data))
+                rows = {row["rule"]: row for row in report["findings"]}
+                self.assertEqual(
+                    set(rows), {"source-map", "embedded-source", "private-key"}
+                )
+                self.assertEqual(rows["private-key"]["byte_offset"], data.index(marker))
+                truncated = audit(path, Limits(file_bytes=len(data) - 1))
+                self.assertEqual(exit_status(truncated, "critical"), 2)
+                self.assertNotIn(
+                    "source-map", [r["rule"] for r in truncated["findings"]]
+                )
+
+    def test_http_map_prefix_requires_one_leading_line_and_a_separate_map(self):
+        path = self.root / "bundle.map"
+        body = source_map()
+        for data in (
+            b")]}'" + body,
+            b" )]}'\n" + body,
+            b")]}\n" + body,
+            b")]}'\n)]}'\n" + body,
+            b")]}'\v" + body,
+            b")]}'" + ("\n" + body.decode()).encode("utf-16-le"),
+        ):
+            with self.subTest(prefix=data[:12]):
+                path.write_bytes(data)
+                report = audit(path)
+                self.assertEqual(
+                    [r["rule"] for r in report["findings"]], ["unexamined"]
+                )
+        bundle = self.root / "bundle.js"
+        bundle.write_bytes(
+            b"//# sourceMappingURL=data:application/json;base64,"
+            + base64.b64encode(b")]}'\n" + body)
+        )
+        self.assertEqual(
+            [r["rule"] for r in audit(bundle)["findings"]],
+            ["source-map-reference", "unexamined"],
+        )
+
     def test_inline_source_maps_report_embedded_sources_without_copying_them(self):
         path = self.root / "bundle.js"
         for inline in (
