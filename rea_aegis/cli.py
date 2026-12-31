@@ -14,6 +14,7 @@ from .audit import SEVERITY, audit, exit_status, sarif
 from .harden import (
     InvalidOmissions,
     ReceiptFileMismatch,
+    ReceiptInventoryMismatch,
     SourceMapTooLarge,
     harden,
     verify,
@@ -243,6 +244,8 @@ def main(argv: list[str] | None = None) -> int:
         elif isinstance(error, ReceiptFileMismatch):
             details["path"] = error.path
             details["mismatched_fields"] = error.mismatched_fields
+        elif isinstance(error, ReceiptInventoryMismatch):
+            details["inventory"] = error.inventory
         elif isinstance(error, HandlerLoadError):
             details["handler_error"] = error.details
         print(json.dumps(details), file=sys.stderr)
