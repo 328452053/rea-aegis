@@ -1379,6 +1379,32 @@ await assert.rejects(evaluate(1, "fixture"), error => error === failure);
                 self.assertIn(repr(name), details["error"])
                 self.assertNotIn("private-value", result.stderr)
 
+    def test_gateway_serve_reports_coroutine_and_generator_handlers_as_json(self):
+        key, handler = self.root / "master.key", self.root / "policy.py"
+        self.assertEqual(self.cli("keygen", key).returncode, 0)
+        handler.write_text(
+            'async def price(value): return "private-value"\n'
+            'def stream(value): yield "private-value"\n'
+            'async def events(value): yield "private-value"\n',
+            encoding="utf-8",
+        )
+        for name, kind in (
+            ("price", "a coroutine function"),
+            ("stream", "a generator function"),
+            ("events", "an asynchronous generator function"),
+        ):
+            with self.subTest(name=name):
+                result = self.cli(
+                    "gateway-serve", "--key-file", key, "--handler", f"{handler}:{name}"
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                details = json.loads(result.stderr)
+                self.assertIs(details["ok"], False)
+                self.assertIn(f"{name!r} is {kind}", details["error"])
+                self.assertIn("synchronous handler", details["error"])
+                self.assertNotIn("private-value", result.stderr)
+
     def test_gateway_serve_reports_syntax_location_without_source(self):
         key, handler = self.root / "master.key", self.root / "policy.py"
         self.assertEqual(self.cli("keygen", key).returncode, 0)

@@ -70,6 +70,19 @@ resolve its module's types with `typing.get_type_hints()`. The module name is
 private and changes between loads. If the selected function is missing or
 non-callable, the CLI names it in a JSON error on stderr and exits with code 2.
 
+The gateway calls `evaluate(request)` synchronously and serializes the return
+value as JSON. An `async def` or a function containing `yield` returns a
+coroutine or generator object, so requests can fail with HTTP 500. On the
+development branch, `gateway-serve` detects these Python functions before
+listening, names the handler and its kind in the JSON error, and exits with
+code 2. Use a synchronous adapter that returns the finished result.
+
+This check looks at the selected function's [code flags](https://docs.python.org/3/library/inspect.html#code-objects-bit-flags)
+when available. It also handles bound methods, ordinary `functools.partial`
+objects and Python implementations of `__call__`. Startup never calls the
+handler to sample its output. A synchronous function that returns a coroutine
+or another value that cannot be serialized will still fail at request time.
+
 If loading the `.py` module or looking up the function raises `SyntaxError` or
 `ImportError` (including subclasses), the command also exits with code 2
 before opening the listener. Check `handler_error.type` in the stderr JSON.

@@ -6,6 +6,7 @@ import base64
 import hmac
 import heapq
 import importlib.util
+import inspect
 import json
 import math
 import re
@@ -14,8 +15,10 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import FunctionType, MethodType
 from urllib.parse import urlsplit
 
 from .artifacts import ArtifactError, parse_json
@@ -344,6 +347,33 @@ class HandlerLoadError(ArtifactError):
             self.details["module"] = error.name
 
 
+def _check_handler_kind(target, function_name: str) -> None:
+    # Inspect the code that will actually run. A synchronous adapter can
+    # inherit __wrapped__ and coroutine markers from an async function.
+    while type(target) is partial:
+        target = target.func
+    if type(target) not in (FunctionType, MethodType):
+        target = inspect.getattr_static(type(target), "__call__", None)
+    if type(target) in (MethodType, staticmethod, classmethod):
+        target = target.__func__
+    if type(target) is not FunctionType:
+        return
+
+    # Skip unsupported flags on other Python implementations. Never call
+    # the handler with sample input or try to consume its result at startup.
+    flags = getattr(target.__code__, "co_flags", 0)
+    for flag, kind in (
+        ("CO_COROUTINE", "a coroutine function"),
+        ("CO_ASYNC_GENERATOR", "an asynchronous generator function"),
+        ("CO_GENERATOR", "a generator function"),
+    ):
+        if flags & getattr(inspect, flag, 0):
+            raise ArtifactError(
+                f"Selected handler {function_name!r} is {kind}. "
+                "Use a synchronous handler that returns a JSON value."
+            )
+
+
 @contextmanager
 def _loaded_handler(path: str, function_name: str):
     # Dataclasses and runtime type hints look up the defining module by name.
@@ -364,6 +394,7 @@ def _loaded_handler(path: str, function_name: str):
             raise ArtifactError(
                 f"Selected handler {function_name!r} is missing or not callable"
             )
+        _check_handler_kind(evaluate, function_name)
         yield evaluate
     finally:
         if sys.modules.get(name) is module:
