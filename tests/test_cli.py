@@ -357,6 +357,41 @@ class CliTests(unittest.TestCase):
                             "region", row["locations"][0]["physicalLocation"]
                         )
 
+    def test_android_library_inspects_assets_but_keeps_nested_jar_partial(self):
+        classes = self.root / "classes.jar"
+        with zipfile.ZipFile(classes, "w") as jar:
+            jar.writestr("demo/Widget.class", b"synthetic")
+        package = self.root / "widget.aar"
+        with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("AndroidManifest.xml", b"<manifest/>")
+            archive.write(classes, "classes.jar")
+            archive.write(ROOT / "examples/demo/main.js.map", "assets/main.js.map")
+
+        result = self.cli("audit", package, "--format", "json")
+        self.assertEqual(result.returncode, 2, result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["coverage"], "partial")
+        self.assertEqual(report["members"], 3)
+        self.assertEqual(report["errors"], [])
+        self.assertEqual(
+            [(r["rule"], r["path"]) for r in report["findings"]],
+            [
+                ("nested-archive", "zip[1]/classes.jar"),
+                ("source-map", "zip[2]/assets/main.js.map"),
+                ("embedded-source", "zip[2]/assets/main.js.map"),
+            ],
+        )
+        limited = self.cli("audit", package, "--format", "json", "--max-entries", 2)
+        self.assertEqual(limited.returncode, 2, limited.stdout)
+        report = json.loads(limited.stdout)
+        self.assertEqual(report["members"], 0)
+        self.assertEqual(report["exceeded_limits"], {"files": 3})
+
+        package.write_bytes(b"invalid archive")
+        broken = self.cli("audit", package, "--format", "json")
+        self.assertEqual(broken.returncode, 2, broken.stdout)
+        self.assertTrue(json.loads(broken.stdout)["errors"])
+
     def test_nuget_symbols_report_pdb_and_respect_zip_limits(self):
         package = self.root / "Example.1.0.0.snupkg"
         with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as archive:

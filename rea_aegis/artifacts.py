@@ -23,6 +23,7 @@ ZIP_SUFFIXES = (
     ".jar",
     ".apk",
     ".aab",
+    ".aar",
     ".vsix",
     ".xpi",
     ".nupkg",

@@ -221,6 +221,14 @@ Source filenames, debug sidecars and nested archives follow the same rule. These
 
 On the development branch, `rea-aegis audit app.asar` includes the sizes of [unpacked files](https://www.electronjs.org/docs/latest/tutorial/asar-archives#adding-unpacked-files-to-asar-archives) in the declared byte total. For example, 16 packed bytes and a 1,024-byte external file give `examined_bytes=16/1040` when all packed bytes were read. The external size comes from the header. The audit never opens the sidecar, reports partial coverage and exits with code 2. Audit `app.asar.unpacked` separately to check the files you ship.
 
+### Auditing Android libraries
+
+On the development branch, run `rea-aegis audit widget.aar --format json` on the library itself. [Android archives](https://developer.android.com/studio/projects/android-library#aar-contents) use ZIP and can contain both assets and JARs. For example, the audit can report `embedded-source` in `assets/main.js.map` and `nested-archive` for `classes.jar` in the same run.
+
+Nested archives mean partial coverage and exit code 2. Audit the corresponding JARs separately to inspect their entries. The same applies to an AAR inside a release directory. Standalone AARs use the existing ZIP limits. The audit does not validate the Android manifest or decode bytecode.
+
+If you also publish a sources JAR, use `rea-aegis audit widget-sources.jar --fail-on low` to review Java and Kotlin sources. The filename rule flags `.java` and `.kt` as low-severity `source-attachment` findings in all inputs. Publishing source code may be intentional.
+
 ### Auditing NuGet symbol packages
 
 On the development branch, audit the [symbol package](https://learn.microsoft.com/en-us/nuget/create-packages/symbol-packages-snupkg) alongside the main `.nupkg`. For example, run `rea-aegis audit Example.1.0.0.snupkg --fail-on medium` to flag a packaged `.pdb` as a medium-severity `debug-sidecar`. The default high threshold allows that finding. Check whether you meant to distribute the debug symbols.
