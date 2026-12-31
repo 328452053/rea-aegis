@@ -276,7 +276,8 @@ def evaluate(value):
             headers = {"Authorization": "Bearer " + token}
             data = json.dumps({"nonce": "a" * 32, "input": {"amount": 6}})
             self.assertEqual(request({}, data)[0], 401)
-            status, result = request(headers, data)
+            # JSON allows trailing spaces. The exact byte limit is inclusive.
+            status, result = request(headers, data.ljust(8192))
             self.assertEqual((status, result), (200, {"result": {"total": 42}}))
             self.assertEqual(request(headers, data)[0], 429)
             self.assertEqual(len(called), 1)

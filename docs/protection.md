@@ -102,6 +102,22 @@ The server returns HTTP 400 if a JSON number such as `1e400` overflows to
 infinity during request decoding. The handler is never called in this case.
 Check application-specific ranges and precision requirements in the handler.
 
+### Checking request size
+
+On the development branch, a newly generated client serializes the request once
+and measures its [UTF-8 byte length](https://nodejs.org/api/buffer.html#static-method-bufferbytelengthstring-encoding)
+before calling `fetch`. The 8,192-byte limit includes the nonce, JSON syntax
+and any escapes. A body of exactly 8,192 bytes is allowed.
+
+For example, `await evaluate("界".repeat(3000))` with a valid token produces
+a 9,055-byte body. The client rejects the call locally with a `RangeError`.
+Check `error.requestBytes` and `error.maxRequestBytes` to see both sizes.
+The error has no HTTP status because the request never went out. A proxy
+with a smaller limit can still return HTTP 413 for a request the client sends.
+
+Regenerate existing clients to get the check. Serialization still allocates
+the full JSON string. The server continues to enforce its own limit.
+
 ### Handling client responses
 
 Clients generated on the development branch expect a successful HTTP response

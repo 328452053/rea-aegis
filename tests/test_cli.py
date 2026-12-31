@@ -1122,6 +1122,55 @@ class CliTests(unittest.TestCase):
         )
 
     @unittest.skipUnless(shutil.which("node"), "Node.js required for the ESM client")
+    def test_gateway_client_limits_the_serialized_utf8_body_before_fetch(self):
+        exported = self.cli(
+            "gateway-client",
+            "http://127.0.0.1:8765/v1/evaluate",
+            self.root / "client.mjs",
+        )
+        self.assertEqual(exported.returncode, 0, exported.stderr)
+        program = r"""
+import assert from "node:assert/strict";
+import {evaluate} from "./client.mjs";
+
+const bytes = text => new TextEncoder().encode(text).length;
+const prefix = '例🚀"\n';
+const envelope = JSON.stringify({nonce: "0".repeat(32), input: prefix});
+const exact = prefix + "x".repeat(8192 - bytes(envelope));
+let calls = 0;
+globalThis.fetch = async (_, {body}) => {
+  calls++;
+  assert.equal(bytes(body), 8192);
+  const {input, nonce} = JSON.parse(body);
+  assert.match(nonce, /^[a-f0-9]{32}$/);
+  return Response.json({result: input === exact});
+};
+let reads = 0;
+const input = {toJSON() { reads++; return exact; }};
+assert.equal(await evaluate(input, "fixture"), true);
+assert.equal(reads, 1);
+assert.equal(calls, 1);
+
+await assert.rejects(evaluate(exact + "x", "fixture"), error => {
+  assert.ok(error instanceof RangeError);
+  assert.equal(error.requestBytes, 8193);
+  assert.equal(error.maxRequestBytes, 8192);
+  assert.equal(error.status, undefined);
+  assert.equal(error.message, "Gateway request is 8193 bytes (maximum 8192)");
+  return true;
+});
+assert.equal(calls, 1);
+"""
+        result = subprocess.run(
+            [shutil.which("node"), "--input-type=module", "-e", program],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js required for the ESM client")
     def test_gateway_client_rejects_nonfinite_numbers_before_fetch(self):
         exported = self.cli(
             "gateway-client",
