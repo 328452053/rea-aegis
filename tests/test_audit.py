@@ -760,6 +760,29 @@ class AuditTests(unittest.TestCase):
         )
         self.assertEqual(report["coverage"], "partial")
 
+    def test_windows_zip_paths_keep_distinct_entries_and_byte_limits(self):
+        path = self.root / "mixed.zip"
+        marker = b"-----BEGIN PRIVATE KEY-----"
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+            first = zipfile.ZipInfo()
+            first.filename = r"config\.env"
+            z.writestr(first, marker, compress_type=zipfile.ZIP_DEFLATED)
+            z.writestr("config/.env", b"other")
+        report = audit(path, Limits(total_bytes=len(marker)))
+        self.assertEqual(exit_status(report, "high"), 2)
+        self.assertEqual(report["members"], 2)
+        self.assertEqual(report["examined_bytes"], len(marker))
+        self.assertEqual(report["declared_bytes"], len(marker) + 5)
+        self.assertCountEqual(
+            [(row["path"], row["rule"]) for row in report["findings"]],
+            [
+                ("zip[0]/config/.env", "private-key"),
+                ("zip[0]/config/.env", "environment-file"),
+                ("zip[1]/config/.env", "unexamined"),
+                ("zip[1]/config/.env", "environment-file"),
+            ],
+        )
+
     def test_zip_explicit_folders_are_reflected_in_inventory_totals(self):
         path = self.root / "folders.zip"
         with zipfile.ZipFile(path, "w") as zipped:

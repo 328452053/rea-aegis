@@ -165,6 +165,10 @@ For these checks, compare JSON `exceeded_limits` with `limits`. In this example,
 
 Only the check that stopped the scan contributes values. An oversized ZIP reports its file size under `archive_bytes` before the directory is read. A copied zipapp's prefix and directory share the header budget once the directory passes its own check. For ASAR, `header_bytes` measures the declared JSON length. Treat archive declarations as unverified and review available resources before raising limits.
 
+### Reading Windows paths in ZIP archives
+
+On the development branch, `rea-aegis audit release.zip` treats backslashes in ZIP member names as directory separators on every host. For example, a [legacy .NET Framework archive](https://learn.microsoft.com/en-us/dotnet/framework/migration-guide/mitigation-ziparchiveentry-fullname-path-separator) containing `config\.env.production` now triggers `environment-file` on Linux too. If the next entry uses forward slashes, the report distinguishes `zip[0]/config/.env.production` from `zip[1]/config/.env.production`. The audit reads each original entry separately. This convention also applies when the producer intended a literal backslash in a ZIP name. Filesystem paths are unchanged.
+
 ### Locating an unreadable ZIP member
 
 On the development branch, if a ZIP member fails to decompress or its CRC check fails, the audit stops with partial coverage and exit code 2. Look for a label such as `zip[1]/bundle.js.map` in the text error, JSON `errors` or SARIF invocation notifications. The zero-based index identifies the second entry even if two entries share a name. Findings and byte counts cover only entries processed before the failure.
