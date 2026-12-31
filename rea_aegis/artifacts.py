@@ -25,6 +25,7 @@ ZIP_SUFFIXES = (
     ".vsix",
     ".xpi",
     ".nupkg",
+    ".snupkg",
 )
 
 # Match zipfile's optional compression backends. BZ2 reports OSError.
