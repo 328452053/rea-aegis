@@ -176,7 +176,20 @@ def filename_rules(path: PurePosixPath) -> Iterator[str]:
     ):
         yield "environment-file"
     if name.endswith(
-        (".ts", ".tsx", ".py", ".c", ".cpp", ".cs", ".fs", ".vb", ".rs", ".go")
+        (
+            ".ts",
+            ".tsx",
+            ".py",
+            ".c",
+            ".cpp",
+            ".cs",
+            ".fs",
+            ".vb",
+            ".rs",
+            ".go",
+            ".java",
+            ".kt",
+        )
     ):
         yield "source-attachment"
     if name.endswith((".pdb", ".debug", ".dwarf")) or any(

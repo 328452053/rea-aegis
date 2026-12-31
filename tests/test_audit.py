@@ -492,7 +492,7 @@ class AuditTests(unittest.TestCase):
         self.assertEqual([r["path"] for r in rows], [".env"])
 
     def test_zip_based_release_packages_use_the_bounded_zip_reader(self):
-        suffixes = (".whl", ".jar", ".apk", ".aab", ".vsix", ".nupkg", ".XPI")
+        suffixes = (".whl", ".jar", ".apk", ".aab", ".AAR", ".vsix", ".nupkg", ".XPI")
         for suffix in suffixes:
             with self.subTest(suffix=suffix):
                 package = self.root / ("release" + suffix)
@@ -516,6 +516,23 @@ class AuditTests(unittest.TestCase):
         self.assertCountEqual(
             [(row["rule"], row["path"]) for row in report["findings"]],
             [("nested-archive", "release" + suffix) for suffix in suffixes],
+        )
+
+    def test_android_sources_jar_flags_java_and_kotlin_files_by_name(self):
+        path = self.root / "widget-sources.jar"
+        with zipfile.ZipFile(path, "w") as archive:
+            for name in ("View.java", "Widget.KT", "Widget.class", "notes.kt.txt"):
+                archive.writestr(f"demo/{name}", b"example")
+        report = audit(path)
+        self.assertEqual(report["coverage"], "complete")
+        self.assertEqual(exit_status(report, "high"), 0)
+        self.assertEqual(exit_status(report, "low"), 1)
+        self.assertEqual(
+            [(r["rule"], r["path"]) for r in report["findings"]],
+            [
+                ("source-attachment", "zip[0]/demo/View.java"),
+                ("source-attachment", "zip[1]/demo/Widget.KT"),
+            ],
         )
 
     def test_nested_nuget_symbols_are_reported_without_opening_the_package(self):

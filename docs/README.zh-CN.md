@@ -108,6 +108,10 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 
 在开发分支中，`rea-aegis audit app.asar` 会将[包外文件](https://www.electronjs.org/docs/latest/tutorial/asar-archives#adding-unpacked-files-to-asar-archives)在包头中声明的大小计入总字节数。例如，包内 16 字节已全部读取，另有 1,024 字节存放在包外，报告会显示 `examined_bytes=16/1040`。审计不会打开包外文件，覆盖状态为部分覆盖，退出码为 2。要检查实际发布的包外文件，请单独审计 `app.asar.unpacked` 目录。
 
+在开发分支中，运行 `rea-aegis audit widget.aar --format json` 可以按 ZIP 的读取限制检查 [Android 库归档](https://developer.android.com/studio/projects/android-library#aar-contents)。例如，一次扫描可以同时发现 `assets/main.js.map` 中的嵌入源码和未展开的 `classes.jar`。嵌套归档会导致部分覆盖，退出码为 2。请单独审计对应的 JAR。若在发布目录中发现 AAR，也需单独审计该文件。审计不会验证 Android 清单或解析字节码。
+
+若同时发布源码包，可运行 `rea-aegis audit widget-sources.jar --fail-on low` 核对其中的 Java 和 Kotlin 源码。所有输入中的 `.java` 和 `.kt` 文件都会按文件名触发低等级的 `source-attachment`，请结合发布计划判断是否需要保留。
+
 在开发分支中，除了检查主包 `.nupkg`，还可以运行 `rea-aegis audit Example.1.0.0.snupkg --fail-on medium` 检查 [NuGet 符号包](https://learn.microsoft.com/en-us/nuget/create-packages/symbol-packages-snupkg)。其中的 `.pdb` 会触发中等级别的 `debug-sidecar`，默认的高等级阈值允许该发现通过。请核对调试符号是否属于预期发布内容。
 
 [旧版符号包](https://learn.microsoft.com/en-us/nuget/create-packages/symbol-packages)还可能附带源码。新增的 `.cs`、`.fs` 和 `.vb` 文件名规则也适用于普通目录。若要让低等级的 `source-attachment` 影响退出码，请使用 `--fail-on low`。独立的 `.snupkg` 沿用 `.nupkg` 的 ZIP 检查和读取限制。嵌套包会导致部分覆盖（退出码 2），请单独审计。审计不会解析 PDB 内部结构或验证包能否发布。
