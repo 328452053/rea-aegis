@@ -212,10 +212,14 @@ class CliTests(unittest.TestCase):
         path = self.root / "app.js"
         header = "-----BEGIN PRIVATE KEY-----"
         candidate = "ghp_" + "z" * 36
+        pointers = {
+            "private-key": "/sourcesContent/1",
+            "credential-candidate": "/sourcesContent/2",
+        }
         data = {
             "version": 3,
-            "sources": ["entry.js"],
-            "sourcesContent": [f"// {header}\n// {candidate}\nconsole.log(7)"],
+            "sources": ["entry.js", "private-a.js", "private-b.js"],
+            "sourcesContent": ["console.log(7)", f"// {header}", f"// {candidate}"],
             "names": [],
             "mappings": "AAAA",
         }
@@ -232,25 +236,39 @@ class CliTests(unittest.TestCase):
                     "audit", path, "--format", fmt, "--fail-on", "critical"
                 )
                 self.assertEqual(result.returncode, 1, result.stderr)
-                for value in (header, candidate, payload, "console.log"):
+                for value in (
+                    header,
+                    candidate,
+                    payload,
+                    "console.log",
+                    *data["sources"],
+                ):
                     self.assertNotIn(value, result.stdout + result.stderr)
                 if fmt == "text":
                     self.assertIn("CRITICAL private-key", result.stdout)
                     self.assertIn("credential-candidate", result.stdout)
+                    for rule, pointer in pointers.items():
+                        line = next(
+                            line for line in result.stdout.splitlines() if rule in line
+                        )
+                        self.assertIn(f"(byte {len(prefix)})", line)
+                        self.assertIn(pointer, line)
                 elif fmt == "json":
                     report = json.loads(result.stdout)
                     self.assertEqual(report["coverage"], "complete")
                     self.assertEqual(report["severity_counts"]["critical"], 1)
                     self.assertEqual(report["severity_counts"]["high"], 2)
                     rows = {r["rule"]: r for r in report["findings"]}
-                    for rule in ("private-key", "credential-candidate"):
+                    for rule, pointer in pointers.items():
                         self.assertEqual(rows[rule]["byte_offset"], len(prefix))
+                        self.assertEqual(rows[rule]["source_pointer"], pointer)
                         self.assertIn("inline source map", rows[rule]["message"])
                 else:
                     run = json.loads(result.stdout)["runs"][0]
                     rows = {r["ruleId"]: r for r in run["results"]}
-                    for rule in ("private-key", "credential-candidate"):
+                    for rule, pointer in pointers.items():
                         row = rows[rule]
+                        self.assertEqual(row["properties"]["sourcePointer"], pointer)
                         self.assertIs(
                             row["properties"]["meetsThreshold"], rule == "private-key"
                         )

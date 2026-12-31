@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Locate private-key markers and credential candidates inside inline source maps. Reports now identify the first matching `sourcesContent` entry and retain the byte offset of the map directive.
 - Report missing and unexpected files and directories together in `verify` errors. Include exact counts and up to ten sorted relative paths per group in the JSON on stderr.
 - Report gateway handler syntax and import failures as JSON on stderr with exit code 2. Include the source location or module name when available and omit the traceback and exception message.
 - Identify the options, limits and values that stopped a ZIP or ASAR header check before the audit could list any members. Distinguish malformed ASAR framing from an oversized JSON header.
