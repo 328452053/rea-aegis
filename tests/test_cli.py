@@ -151,6 +151,40 @@ class CliTests(unittest.TestCase):
                     ],
                 )
 
+    def test_utf16_inline_map_reports_original_directive_offsets(self):
+        path = self.root / "export.js"
+        header = "-----BEGIN PRIVATE KEY-----"
+        data = {"version": 3, "mappings": "", "sourcesContent": [None, header]}
+        payload = base64.b64encode(json.dumps(data).encode()).decode()
+        prefix = "\ufeff/* 例🚀 */\r\n//"
+        text = prefix + "# sourceMappingURL=data:application/json;base64," + payload
+        for encoding in ("utf-16-le", "utf-16-be"):
+            with self.subTest(encoding=encoding):
+                path.write_bytes(text.encode(encoding))
+                result = self.cli(
+                    "audit", path, "--fail-on", "critical", "--format", "json"
+                )
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertNotIn(header, result.stdout)
+                self.assertNotIn(payload, result.stdout)
+                report = json.loads(result.stdout)
+                self.assertEqual(report["coverage"], "complete")
+                rows = {row["rule"]: row for row in report["findings"]}
+                self.assertEqual(
+                    set(rows),
+                    {
+                        "source-map-reference",
+                        "source-map",
+                        "embedded-source",
+                        "private-key",
+                    },
+                )
+                for row in rows.values():
+                    self.assertEqual(row["byte_offset"], len(prefix.encode(encoding)))
+                self.assertEqual(
+                    rows["private-key"]["source_pointer"], "/sourcesContent/1"
+                )
+
     def test_inline_map_keeps_literal_asterisks_in_js_and_css(self):
         source_map = {
             "version": 3,

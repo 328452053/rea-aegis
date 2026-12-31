@@ -185,6 +185,8 @@ Configure your CI to retain the report on failure if the scan output can be shar
 
 [Windows PowerShell 5.1](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_character_encoding?view=powershell-5.1) writes UTF-16LE by default with `Out-File`. On the development branch, `rea-aegis audit dist/export.txt --format json` checks for private-key headers and credential candidates in UTF-16 text with a little- or big-endian byte order mark (BOM). The reported `byte_offset` counts from the beginning of the file or archive member, including the BOM. The audit does not guess UTF-16 without a BOM.
 
+If you export a bundle with `Get-Content -Raw -Encoding UTF8 dist/main.js | Out-File export.js`, run `rea-aegis audit export.js` on the copy too. The audit checks `sourceMappingURL` directives in BOM-marked UTF-16 text. An inline map can still contain the original source. An external reference is reported without fetching its target.
+
 ### Checking webpack development bundles
 
 On the development branch, `rea-aegis audit dist/main.js --format json` recognizes inline maps followed by webpack's escaped `sourceURL=webpack-internal:///` footer. With [`eval-source-map`](https://webpack.js.org/configuration/devtool/), check for `embedded-source` to see whether a map contains original source text. A map without source text can still trigger `source-map`. The audit reads the bundle without running it. To remove an inline map, change the build settings and rebuild. `harden --remove-source-maps` only removes separate map files.

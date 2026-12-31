@@ -322,6 +322,33 @@ class AuditTests(unittest.TestCase):
             {"credential-candidate", "private-key"},
         )
 
+    def test_utf16_map_offsets_across_directives_and_short_reads(self):
+        path = self.root / "bundle.css"
+        first = "/*# sourceMappingURL=app.css.map*/"
+        broken = "/*@ sourceMappingURL=data:application/json,invalid*/"
+        prefix = "\ufeff" + first + broken + "🚀/*"
+        url = "data:application/json," + quote_from_bytes(source_map())
+        data = (prefix + "# sourceMappingURL=" + url + "*/").encode("utf-16-be")
+        path.write_bytes(data)
+        report = audit(path)
+        self.assertEqual(report["coverage"], "partial")
+        self.assertEqual(
+            [(r["rule"], r["byte_offset"]) for r in report["findings"]],
+            [
+                ("source-map-reference", 6),
+                ("unexamined", 6 + 2 * len(first)),
+                ("source-map", len(prefix.encode("utf-16-be"))),
+                ("embedded-source", len(prefix.encode("utf-16-be"))),
+            ],
+        )
+        partial = audit(path, Limits(file_bytes=2 * len(first) + 3))
+        self.assertEqual(exit_status(partial, "high"), 2)
+        self.assertEqual(
+            [r["rule"] for r in partial["findings"]],
+            ["unexamined", "source-map-reference"],
+        )
+        self.assertEqual(inspect(Member("no-bom.css", len(data) - 2, data[2:])), [])
+
     def test_utf16_checks_only_complete_code_units_within_the_budget(self):
         path = self.root / "export.txt"
         prefix = b"\xff\xfe\x00\xd8"  # BOM and an unpaired high surrogate
