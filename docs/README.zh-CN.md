@@ -131,4 +131,6 @@ rea-aegis run-native ./protected/app.aegis --key-file ../operator/master.key -- 
 
 开发分支的 `gateway-serve` 在执行处理模块前将其注册到 `sys.modules`，服务结束时清理该注册。处理模块可以同时使用 `from __future__ import annotations` 和 `@dataclass`，也可以在请求处理中用 `typing.get_type_hints()` 解析模块内定义的类型。每次加载的模块名可能不同。如果 `--handler` 选定的函数不存在或不可调用，命令会在标准错误流输出包含该名称的 JSON，退出码为 2。
 
+加载 `.py` 模块或查找函数时遇到 `SyntaxError` 或 `ImportError`（含子类），命令也会在监听端口前以退出码 2 结束。标准错误流中的 JSON 用 `handler_error.type` 标明错误类型。根据 Python 提供的信息，语法错误可附带文件名、行号和列号（`file`、`line`、`column`），导入错误可附带符合 Python 标识符规则的模块名（`module`）。命令会省略回溯、源码行和异常原文。处理模块及其依赖自行打印的内容仍会显示。
+
 开发分支的 `gateway-client` 新生成的客户端会在 HTTP 响应错误中提供 `error.status`。例如，网关返回空的 503 响应时可以直接判断状态码。成功响应必须包含 JSON 字段 `result`，其值可以是 `null`、`false` 或 `0`。网络中断或超时仍可能没有状态码。已有客户端需要重新生成到新文件，详见[响应处理说明](protection.md#handling-client-responses)。
