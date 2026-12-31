@@ -125,9 +125,11 @@ For example, to allow up to 4 MiB per map, run `rea-aegis harden dist protected 
 
 ### Diagnosing a verification failure
 
-On the development branch, when a file differs from its receipt, `verify` exits with code 2 and writes JSON to stderr. Use `path` to identify the first mismatched file and `mismatched_fields` to see which checks failed. A same-length edit changes `sha256`. Converting LF to CRLF also changes `bytes`. On POSIX, a lost executable bit can produce just `["executable"]`.
+On the development branch, `verify` exits with code 2 and writes JSON to stderr when the copy differs from its receipt. If a packaging step renamed a directory and dropped an empty one, check both `inventory.files` and `inventory.directories` in the same error. For each `missing` or `unexpected` group, `count` gives the full total and `paths` lists up to ten relative paths in sorted order. Empty groups are omitted. Fix the inventory before checking file contents.
 
-The error includes the relative path and field names without file contents or digest values. A wrong receipt pin stops verification before file comparison, so that error has neither field.
+Once the inventory matches, use `path` to identify the first mismatched file and `mismatched_fields` to see which checks failed. A same-length edit changes `sha256`. Converting LF to CRLF also changes `bytes`. On POSIX, a lost executable bit can produce just `["executable"]`.
+
+These errors omit file contents and digest values. A wrong receipt pin stops verification before either comparison.
 
 ### CI exit codes
 

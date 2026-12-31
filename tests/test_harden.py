@@ -11,6 +11,7 @@ from rea_aegis.harden import (
     RECEIPT,
     InvalidOmissions,
     ReceiptFileMismatch,
+    ReceiptInventoryMismatch,
     canonical,
     harden,
     verify,
@@ -177,6 +178,35 @@ class HardenTests(unittest.TestCase):
             r"1 unexpected, first 'renamed\.js'",
         ):
             verify(self.output)
+
+    def test_inventory_samples_are_bounded_and_stop_before_hashing(self):
+        self.harden()
+        names = [f"extra-{i:02}.js" for i in range(12)]
+        for name in reversed(names):
+            (self.output / name).touch()
+        with patch("rea_aegis.harden.file_digest") as digest:
+            with self.assertRaises(ReceiptInventoryMismatch) as caught:
+                verify(self.output)
+            digest.assert_not_called()
+        self.assertEqual(
+            caught.exception.inventory,
+            {"files": {"unexpected": {"count": 12, "paths": names[:10]}}},
+        )
+
+    def test_verify_reports_file_replaced_by_directory_under_both_kinds(self):
+        self.harden()
+        path = self.output / "main.js"
+        path.unlink()
+        path.mkdir()
+        with self.assertRaises(ReceiptInventoryMismatch) as caught:
+            verify(self.output)
+        self.assertEqual(
+            caught.exception.inventory,
+            {
+                "files": {"missing": {"count": 1, "paths": ["main.js"]}},
+                "directories": {"unexpected": {"count": 1, "paths": ["main.js"]}},
+            },
+        )
 
     def test_verify_distinguishes_invalid_pins_and_accepts_uppercase_hex(self):
         result = harden(self.source, self.output, remove_maps=True)

@@ -904,6 +904,47 @@ class CliTests(unittest.TestCase):
                 self.assertNotIn("invalid_omissions", json.loads(result.stderr))
                 self.assertFalse(output.exists())
 
+    def test_verify_reports_file_and_directory_changes_in_one_pass(self):
+        source, output = self.root / "release", self.root / "copy"
+        (source / "assets").mkdir(parents=True)
+        (source / "cache/empty").mkdir(parents=True)
+        for name in ("z.js", "a.css"):
+            (source / "assets" / name).write_bytes(b"private-value")
+        (source / ".env").touch()
+        (source / "index.html").touch()
+        copied = self.cli("harden", source, output, "--omit", ".env")
+        self.assertEqual(copied.returncode, 0, copied.stderr)
+        pin = json.loads(copied.stdout)["receipt_sha256"]
+        (output / "assets").rename(output / "static")
+        (output / "cache/empty").rmdir()
+
+        result = self.cli("verify", output, "--receipt-sha256", pin)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, "")
+        details = json.loads(result.stderr)
+        self.assertIs(details["ok"], False)
+        self.assertEqual(
+            details["inventory"],
+            {
+                "files": {
+                    "missing": {"count": 2, "paths": ["assets/a.css", "assets/z.js"]},
+                    "unexpected": {
+                        "count": 2,
+                        "paths": ["static/a.css", "static/z.js"],
+                    },
+                },
+                "directories": {
+                    "missing": {"count": 2, "paths": ["assets", "cache/empty"]},
+                    "unexpected": {"count": 1, "paths": ["static"]},
+                },
+            },
+        )
+        for value in (pin, "private-value", "index.html", ".env", ".rea-aegis.json"):
+            self.assertNotIn(value, result.stderr)
+        wrong_pin = self.cli("verify", output, "--receipt-sha256", "0" * 64)
+        self.assertEqual(wrong_pin.returncode, 2)
+        self.assertNotIn("inventory", json.loads(wrong_pin.stderr))
+
     def test_verify_identifies_changed_file_fields_without_printing_values(self):
         source = self.root / "release"
         output = self.root / "copy"

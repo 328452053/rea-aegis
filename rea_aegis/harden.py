@@ -22,6 +22,7 @@ from .audit import source_map
 
 RECEIPT = ".rea-aegis.json"
 RECEIPT_LIMIT = 4 * 1024 * 1024
+INVENTORY_PATH_LIMIT = 10
 SHA256_HEX = re.compile(r"[0-9a-fA-F]{64}")
 
 
@@ -47,6 +48,25 @@ class SourceMapTooLarge(ArtifactError):
         self.path = path
         self.size = size
         self.limit = limit
+
+
+class ReceiptInventoryMismatch(ArtifactError):
+    """Missing or unexpected entries found before checking file contents."""
+
+    def __init__(self, inventory: dict):
+        super().__init__(inventory)
+        self.inventory = inventory
+
+    def __str__(self) -> str:
+        messages = []
+        for group, changes in self.inventory.items():
+            label = "file" if group == "files" else "directory"
+            details = [
+                f"{change['count']} {kind}, first {change['paths'][0]!r}"
+                for kind, change in changes.items()
+            ]
+            messages.append(f"Output {label} inventory differs: " + "; ".join(details))
+        return ". ".join(messages)
 
 
 class ReceiptFileMismatch(ArtifactError):
@@ -267,15 +287,16 @@ def harden(
         raise
 
 
-def check_inventory(label: str, actual: set[str], expected: set[str]) -> None:
-    missing, unexpected = expected - actual, actual - expected
-    if missing or unexpected:
-        details = []
-        if missing:
-            details.append(f"{len(missing)} missing, first {min(missing)!r}")
-        if unexpected:
-            details.append(f"{len(unexpected)} unexpected, first {min(unexpected)!r}")
-        raise ArtifactError(f"Output {label} inventory differs: " + "; ".join(details))
+def _inventory_changes(actual: set[str], expected: set[str]) -> dict:
+    # Keep exact totals but bound the number of paths sent to CI logs.
+    return {
+        kind: {"count": len(paths), "paths": sorted(paths)[:INVENTORY_PATH_LIMIT]}
+        for kind, paths in (
+            ("missing", expected - actual),
+            ("unexpected", actual - expected),
+        )
+        if paths
+    }
 
 
 def verify(root: Path, expected_receipt: str | None = None) -> dict:
@@ -334,8 +355,13 @@ def verify(root: Path, expected_receipt: str | None = None) -> dict:
     for name in directories:
         safe_relative(name)
     names, actual_directories = tree_inventory(root, includes_receipt=True)
-    check_inventory("file", set(names), set(expected) | {RECEIPT})
-    check_inventory("directory", set(actual_directories), set(directories))
+    inventory = {}
+    if files := _inventory_changes(set(names), set(expected) | {RECEIPT}):
+        inventory["files"] = files
+    if folders := _inventory_changes(set(actual_directories), set(directories)):
+        inventory["directories"] = folders
+    if inventory:
+        raise ReceiptInventoryMismatch(inventory)
     for name, facts in expected.items():
         actual = file_digest(root / name)
         # Windows does not preserve POSIX executable mode semantics.
