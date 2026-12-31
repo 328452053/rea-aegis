@@ -191,7 +191,7 @@ def directory_members(root: Path, limits: Limits) -> Iterator[Member]:
 
 def _zip_preflight(
     stream: BinaryIO, size: int, limits: Limits, *, is_zipapp: bool
-) -> int:
+) -> tuple[int, int]:
     stream.seek(max(0, size - 65557))
     tail = stream.read(65557)
     at = tail.rfind(b"PK\x05\x06")
@@ -210,11 +210,11 @@ def _zip_preflight(
         "Declared ZIP directory", limits, files=count, header_bytes=width
     )
     end_record = max(0, size - 65557) + at
-    # When copying a zipapp, Python can add or lengthen the interpreter line
+    # When copying a zipapp, Python can replace or remove the interpreter line
     # without updating the stored directory and local file offsets.
     start = end_record - width
     shift = start - offset
-    if shift and (not is_zipapp or shift < 0 or not count):
+    if start < 0 or (shift and (not is_zipapp or not count)):
         raise ArtifactError(
             "ZIP directory extent is inconsistent; prefixed/ZIP64 layouts are unsupported"
         )
@@ -228,8 +228,8 @@ def _zip_preflight(
             raise ArtifactError("ZIP directory record count or framing is invalid")
         if shift:
             local = struct.unpack_from("<I", directory, cursor + 42)[0]
-            if local + 30 > offset:
-                raise ArtifactError("ZIP local header exceeds the file area")
+            if local + shift < 0 or local + 30 > offset:
+                raise ArtifactError("ZIP local header lies outside the file area")
             first_local = min(first_local, local)
         name, extra, comment_width = struct.unpack_from("<3H", directory, cursor + 28)
         cursor += 46 + name + extra + comment_width
@@ -240,8 +240,12 @@ def _zip_preflight(
             "ZIP directory contains undeclared records or trailing data"
         )
     if shift:
-        # ZipFile applies the same shift to each local header. The entire
-        # prefix before the first one must be exactly one interpreter line.
+        # ZipFile applies the same shift to each local header. A shorter
+        # copy must have had room for at least a minimal interpreter line.
+        if shift < 0 and first_local < len(b"#!x\n"):
+            raise ArtifactError(
+                "ZIP application offsets cannot fit an interpreter line"
+            )
         prefix_size = first_local + shift
         _check_archive_limits(
             "Combined ZIP application prefix and directory size",
@@ -250,20 +254,20 @@ def _zip_preflight(
         )
         stream.seek(0)
         prefix = stream.read(prefix_size)
-        if (
-            not re.fullmatch(rb"#![^\0\r\n]+\n", prefix)
-            or not prefix[2:-1].strip()
-            or stream.read(4) != b"PK\x03\x04"
+        if prefix_size and (
+            not re.fullmatch(rb"#![^\0\r\n]+\n", prefix) or not prefix[2:-1].strip()
         ):
             raise ArtifactError("ZIP application interpreter line is inconsistent")
-    return count
+        if stream.read(4) != b"PK\x03\x04":
+            raise ArtifactError("ZIP application first local header is missing")
+    return count, shift
 
 
 def zip_members(path: Path, limits: Limits) -> Iterator[Member]:
     with regular_file(path) as stream:
         size = os.fstat(stream.fileno()).st_size
         _check_archive_limits("ZIP archive", limits, archive_bytes=size)
-        count = _zip_preflight(
+        count, shift = _zip_preflight(
             stream, size, limits, is_zipapp=path.suffix.lower() in ZIPAPP_SUFFIXES
         )
         stream.seek(0)
@@ -294,6 +298,14 @@ def zip_members(path: Path, limits: Limits) -> Iterator[Member]:
                         ) from error
                     remaining -= len(data)
                     yield Member(label, item.file_size, data)
+    # zipfile can read these members, but zipimport rejects negative shifts.
+    # Keep their findings and report partial coverage after the identity check.
+    if shift < 0:
+        unit = "byte" if shift == -1 else "bytes"
+        raise ArtifactError(
+            f"ZIP application directory starts {-shift} {unit} earlier than recorded. "
+            "Rebuild from the source directory to restore matching offsets."
+        )
 
 
 def unique_object(pairs: list[tuple[str, object]]) -> dict:

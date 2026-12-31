@@ -621,6 +621,50 @@ class AuditTests(unittest.TestCase):
                     )
                     self.assertIn("prefix", report["errors"][0])
 
+    def test_shortened_zipapp_checks_actual_prefix_and_every_local_offset(self):
+        path = self.root / "copy.pyz"
+        original = b"#!/usr/bin/env python3\n"
+        with path.open("wb") as stream:
+            stream.write(original)
+            with zipfile.ZipFile(stream, "w") as z:
+                z.writestr("__main__.py", b"print(1)")
+                z.writestr("data", b"demo")
+        body = path.read_bytes()[len(original) :]
+        width = struct.unpack_from("<I", body, len(body) - 10)[0]
+        line = b"#!/usr/bin/env python\n"
+        path.write_bytes(line + body)
+        limit = len(line) + width
+        report = audit(path, Limits(header_bytes=limit))
+        self.assertEqual(report["members"], 2)
+        self.assertIn("1 byte earlier", report["errors"][0])
+        self.assertEqual(exit_status(report, "high"), 2)
+        with patch("rea_aegis.artifacts.zipfile.ZipFile") as expand:
+            limited = audit(path, Limits(header_bytes=limit - 1))
+            expand.assert_not_called()
+        self.assertEqual(limited["exceeded_limits"], {"header_bytes": limit})
+
+        underflow = bytearray(body)
+        struct.pack_into(
+            "<I", underflow, body.rindex(b"PK\x01\x02") + 42, len(original) - 1
+        )
+        oversized = bytearray(body)
+        struct.pack_into("<I", oversized, len(body) - 10, len(body))
+        for target, content in (
+            (path, underflow),
+            (path, oversized),
+            (path, b"not a line\n" + body),
+            (path, b"#!x\nextra\n" + body),
+            (path, b"xxxx" + body[4:]),
+            (path.with_suffix(".zip"), body),
+        ):
+            with self.subTest(target=target, prefix=content[:24]):
+                target.write_bytes(content)
+                with patch("rea_aegis.artifacts.zipfile.ZipFile") as expand:
+                    report = audit(target)
+                    expand.assert_not_called()
+                self.assertEqual(report["members"], 0)
+                self.assertEqual(exit_status(report, "high"), 2)
+
     def test_copied_zipapp_rejects_unexplained_offsets_and_other_prefixes(self):
         path = self.root / "copy.pyz"
         with zipfile.ZipFile(path, "w") as z:
@@ -631,6 +675,8 @@ class AuditTests(unittest.TestCase):
         struct.pack_into("<I", shifted, data.index(b"PK\x01\x02") + 42, 1)
         earlier = bytearray(data)
         struct.pack_into("<I", earlier, len(data) - 6, data.index(b"PK\x01\x02") + 1)
+        impossible_line = bytearray(earlier)
+        struct.pack_into("<I", impossible_line, data.index(b"PK\x01\x02") + 42, 1)
         for target, content in (
             (path, b"not a shebang\n" + data),
             (path, b"#!\n" + data),
@@ -638,6 +684,7 @@ class AuditTests(unittest.TestCase):
             (path, line + b"extra\n" + data),
             (path, line + shifted),
             (path, earlier),
+            (path, impossible_line),
             (path.with_suffix(".zip"), line + data),
         ):
             with self.subTest(target=target, prefix=content[:30]):

@@ -122,7 +122,7 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 
 例如，`python -m zipapp app.pyz -o copy.pyz -p "/usr/bin/env python3"` 可以给现有应用包的副本加上解释器行。如果 ZIP 中央目录的实际起点晚于记录的位置，审计器会核对修正偏移量后的首个本地文件头是否紧接在一行解释器声明之后。该行与中央目录合计不能超过 `--max-header-bytes`。
 
-若中央目录起点早于记录的位置，或无法核实前缀，审计器仍会报告部分覆盖并返回 2。此时可从源码目录用所需的 `-p` 参数重新打包，让记录的偏移量与实际位置一致。
+复制应用包时，缩短或移除解释器行可能使中央目录起点早于记录的位置。审计器会保留可读文件中的发现，并报告中央目录提前了多少字节。由于 Python 可能无法启动该副本，审计仍会报告部分覆盖并返回 2。可从源码目录用所需的 `-p` 参数重新打包，让记录的偏移量与实际位置一致。如果修正后的偏移量越界或剩余前缀无效，审计器会在列出成员前停止。
 
 在 [Caddy 的 `file_server` 中启用 `precompressed`](https://caddyserver.com/docs/caddyfile/directives/file_server) 后，客户端请求 `bundle.js` 时可能收到 `bundle.js.br` 或 `bundle.js.zst`。即使重新构建的脚本已移除内联源码映射，旧压缩副本中也可能仍有源码。开发分支中的 `rea-aegis audit dist` 会按文件名标记 `.br`、`.zst` 和 `.gz` 文件，报告 `nested-archive` 和部分覆盖，退出码为 2。审计这些副本时只统计限额内读取的压缩数据。工具不会解压或比对副本，请分别解压实际发布的各个版本并审计其内容。
 

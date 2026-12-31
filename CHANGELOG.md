@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep findings from readable members when a shorter or removed interpreter line shifts a copied Python zip application's directory earlier than recorded. Report the byte difference and retain partial coverage (exit 2).
 - Inspect standalone Android `.aar` libraries with the bounded ZIP reader. Mark nested AARs and JARs as partial coverage and flag Java and Kotlin source attachments by filename.
 - Reject oversized requests in newly generated gateway clients before sending them. The local `RangeError` gives the serialized UTF-8 body size and the 8,192-byte limit.
 - Show where a directory or ASAR audit hit `--max-entries` and how many entries were known at that point. Text, JSON and SARIF distinguish the lower bound from the processed member count.

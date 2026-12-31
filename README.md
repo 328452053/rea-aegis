@@ -249,7 +249,7 @@ On the development branch, run `rea-aegis audit app.pyz --format json` to inspec
 
 For example, `python -m zipapp app.pyz -o copy.pyz -p "/usr/bin/env python3"` can add an interpreter line to an existing archive. If the ZIP directory starts later than its recorded offset, the reader checks that the adjusted first local header follows exactly one interpreter line. The line and the central directory must fit together within `--max-header-bytes`.
 
-If the directory starts earlier than recorded or the prefix cannot be verified, the audit reports partial coverage (exit 2). Rebuild from the source directory with the desired `-p` setting to generate matching offsets.
+Shortening or removing the interpreter line when copying an application can move the directory earlier than recorded. The audit keeps findings from readable members and reports how many bytes the directory moved. Coverage stays partial (exit 2) because Python may fail to launch the copy. Rebuild from the source directory with the desired `-p` setting to restore matching offsets. If the adjusted offsets fall outside the file area or the remaining prefix is invalid, the audit stops before listing members.
 
 If a directory, ZIP or ASAR contains a zip application, the outer audit reports `nested-archive` and exits with partial coverage (2). Audit the zip application separately to check its members.
 

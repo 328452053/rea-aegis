@@ -479,6 +479,39 @@ class CliTests(unittest.TestCase):
                     reports.append(report)
                 self.assertEqual(reports[0], reports[1])
 
+    def test_shorter_or_removed_zipapp_interpreter_retains_partial_findings(self):
+        source = self.root / "src"
+        source.mkdir()
+        (source / "__main__.py").write_bytes(b"raise SystemExit(99)\n")
+        (source / ".env").write_bytes(b"MODE=example\n")
+        original = self.root / "original.pyz"
+        for name, interpreter, compressed in (
+            ("short.pyz", "python", True),
+            ("removed.PYZW", None, False),
+        ):
+            with self.subTest(name=name):
+                copied = self.root / name
+                zipapp.create_archive(
+                    source,
+                    original,
+                    interpreter="/usr/bin/env python3",
+                    compressed=compressed,
+                )
+                zipapp.create_archive(original, copied, interpreter=interpreter)
+                delta = original.stat().st_size - copied.stat().st_size
+                result = self.cli("audit", copied, "--format", "json")
+                self.assertEqual(result.returncode, 2, result.stdout)
+                report = json.loads(result.stdout)
+                self.assertEqual(report["coverage"], "partial")
+                self.assertEqual(report["members"], 2)
+                self.assertIn(f"{delta} bytes earlier", report["errors"][0])
+                self.assertIn("Rebuild", report["errors"][0])
+                self.assertCountEqual(
+                    [row["rule"] for row in report["findings"]],
+                    ["environment-file", "source-attachment"],
+                )
+                self.assertEqual(report["examined_bytes"], report["declared_bytes"])
+
     def test_zipapp_reports_packaged_environment_and_python_source(self):
         source = self.root / "app"
         source.mkdir()
