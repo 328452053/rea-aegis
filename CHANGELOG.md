@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Inspect standalone NuGet `.snupkg` symbol packages with the bounded ZIP reader and mark nested copies as partial coverage. Flag `.cs`, `.fs` and `.vb` source attachments by filename, including in legacy `.symbols.nupkg` packages.
 - Locate private-key markers and credential candidates inside inline source maps. Reports now identify the first matching `sourcesContent` entry and retain the byte offset of the map directive.
 - Report missing and unexpected files and directories together in `verify` errors. Include exact counts and up to ten sorted relative paths per group in the JSON on stderr.
 - Report gateway handler syntax and import failures as JSON on stderr with exit code 2. Include the source location or module name when available and omit the traceback and exception message.

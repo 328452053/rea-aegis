@@ -491,6 +491,44 @@ class AuditTests(unittest.TestCase):
             [("nested-archive", "release" + suffix) for suffix in suffixes],
         )
 
+    def test_nested_nuget_symbols_are_reported_without_opening_the_package(self):
+        path = self.root / "dist.zip"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("Example.1.0.0.SNUPKG", b"opaque")
+            archive.writestr("Example.snupkg.txt", b"notes")
+        report = audit(path)
+        self.assertEqual(exit_status(report, "high"), 2)
+        self.assertEqual(report["errors"], [])
+        self.assertEqual(
+            [(r["rule"], r["path"]) for r in report["findings"]],
+            [("nested-archive", "zip[0]/Example.1.0.0.SNUPKG")],
+        )
+
+    def test_legacy_nuget_symbols_identify_dotnet_sources_by_filename(self):
+        path = self.root / "Example.1.0.0.symbols.nupkg"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("lib/net472/Example.pdb", b"synthetic")
+            for name in (
+                "Counter.cs",
+                "Types.FS",
+                "Form.vb",
+                "Example.csproj",
+                "notes.cs.txt",
+            ):
+                archive.writestr(f"src/{name}", b"example")
+        report = audit(path)
+        self.assertEqual(report["coverage"], "complete")
+        self.assertEqual(exit_status(report, "high"), 0)
+        self.assertEqual(
+            [(r["rule"], r["path"]) for r in report["findings"]],
+            [
+                ("debug-sidecar", "zip[0]/lib/net472/Example.pdb"),
+                ("source-attachment", "zip[1]/src/Counter.cs"),
+                ("source-attachment", "zip[2]/src/Types.FS"),
+                ("source-attachment", "zip[3]/src/Form.vb"),
+            ],
+        )
+
     def test_zipapps_respect_archive_limits_and_nested_coverage(self):
         app = self.root / "release.pyz"
         with zipfile.ZipFile(app, "w") as archive:

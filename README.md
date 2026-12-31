@@ -213,6 +213,14 @@ Source filenames, debug sidecars and nested archives follow the same rule. These
 
 On the development branch, `rea-aegis audit app.asar` includes the sizes of [unpacked files](https://www.electronjs.org/docs/latest/tutorial/asar-archives#adding-unpacked-files-to-asar-archives) in the declared byte total. For example, 16 packed bytes and a 1,024-byte external file give `examined_bytes=16/1040` when all packed bytes were read. The external size comes from the header. The audit never opens the sidecar, reports partial coverage and exits with code 2. Audit `app.asar.unpacked` separately to check the files you ship.
 
+### Auditing NuGet symbol packages
+
+On the development branch, audit the [symbol package](https://learn.microsoft.com/en-us/nuget/create-packages/symbol-packages-snupkg) alongside the main `.nupkg`. For example, run `rea-aegis audit Example.1.0.0.snupkg --fail-on medium` to flag a packaged `.pdb` as a medium-severity `debug-sidecar`. The default high threshold allows that finding. Check whether you meant to distribute the debug symbols.
+
+[Legacy symbol packages](https://learn.microsoft.com/en-us/nuget/create-packages/symbol-packages) can also include source files. Use `--fail-on low` to include `source-attachment` findings in the exit decision. The filename rule now covers `.cs`, `.fs` and `.vb` in all inputs, including ordinary directories.
+
+Standalone `.snupkg` files use the same ZIP checks and limits as `.nupkg`. A nested package produces partial coverage (exit 2). Audit it separately to inspect its members. The audit does not decode PDB structures or validate packages for publication.
+
 ### Auditing Firefox extensions
 
 On the development branch, run `rea-aegis audit extension.xpi --format json` to inspect a [packaged Firefox extension](https://extensionworkshop.com/documentation/publish/package-your-extension/). The same package under a `.zip` or `.xpi` name gets the same ZIP checks and limits. For example, an `embedded-source` finding at `zip[2]/main.js.map` means the third entry contains original source text.

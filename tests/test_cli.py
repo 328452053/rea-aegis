@@ -323,6 +323,33 @@ class CliTests(unittest.TestCase):
                             "region", row["locations"][0]["physicalLocation"]
                         )
 
+    def test_nuget_symbols_report_pdb_and_respect_zip_limits(self):
+        package = self.root / "Example.1.0.0.snupkg"
+        with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("Example.nuspec", b"<package/>")
+            archive.writestr("lib/net8.0/Example.pdb", b"synthetic-symbol-data")
+
+        result = self.cli("audit", package, "--format", "json", "--fail-on", "medium")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertNotIn("synthetic-symbol-data", result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["coverage"], "complete")
+        self.assertEqual(report["members"], 2)
+        self.assertEqual(
+            [(r["rule"], r["path"]) for r in report["findings"]],
+            [("debug-sidecar", "zip[1]/lib/net8.0/Example.pdb")],
+        )
+        limited = self.cli("audit", package, "--format", "json", "--max-entries", "1")
+        self.assertEqual(limited.returncode, 2, limited.stdout)
+        report = json.loads(limited.stdout)
+        self.assertEqual(report["members"], 0)
+        self.assertEqual(report["exceeded_limits"], {"files": 2})
+
+        package.write_bytes(b"invalid archive")
+        broken = self.cli("audit", package, "--format", "json")
+        self.assertEqual(broken.returncode, 2, broken.stdout)
+        self.assertEqual(json.loads(broken.stdout)["coverage"], "partial")
+
     def test_firefox_extension_keeps_zip_findings_and_limits(self):
         package = self.root / "demo.xpi"
         with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as archive:
