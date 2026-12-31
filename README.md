@@ -211,6 +211,8 @@ On the development branch, `rea-aegis audit dist/main.js.map --format json` chec
 
 If only the decoded source matches, look for `source_pointer` in JSON or `properties.sourcePointer` in a SARIF result. The text report shows the same [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901.html). For example, `/sections/1/map/sourcesContent/0` identifies the first source slot in the second section's map. These findings omit the byte offset. The audit does not fetch missing sources or external sections.
 
+If you saved an HTTP response body as `site.js.map`, its first line may start with `)]}'`. The [source map specification](https://tc39.es/ecma426/#sec-FetchSourceMap) allows this prefix over HTTP(S). On the development branch, `rea-aegis audit site.js.map` skips that line when parsing the map. Byte offsets and read limits still include the prefix. Inline data URLs and `harden --remove-source-maps` still require a map that parses directly as JSON.
+
 ### Reviewing unread archive entries
 
 On the development branch, unpacked ASAR files and encrypted ZIP members can trigger filename rules alongside `unexamined`. For example, an entry named `config/.env.production` gets a high-severity `environment-file` finding. The name alone cannot establish what the file contains or whether an ASAR sidecar was distributed. Check the actual release files before drawing conclusions.

@@ -106,6 +106,8 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 
 对于独立映射，仅在解码后的源码中命中时，JSON 报告的 `source_pointer` 和 SARIF 结果的 `properties.sourcePointer` 会给出 [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901.html)，文本报告也会显示该位置。例如，`/sections/1/map/sourcesContent/0` 指向第 2 个分段映射中 `sourcesContent` 数组的第 1 项。这类发现不提供字节偏移量。审计器不会下载缺失的源码或外部映射分段。
 
+如果将 HTTP 响应正文保存为 `site.js.map`，首行可能以 `)]}'` 开头。[映射规范](https://tc39.es/ecma426/#sec-FetchSourceMap)允许 HTTP(S) 响应带上这行前缀。在开发分支中，`rea-aegis audit site.js.map` 会在解析映射时跳过该行，字节偏移量与读取限额仍计入前缀。内联数据 URL 和 `harden --remove-source-maps` 仍要求映射内容能直接解析为 JSON。
+
 在开发分支中，`rea-aegis audit app.asar` 会将[包外文件](https://www.electronjs.org/docs/latest/tutorial/asar-archives#adding-unpacked-files-to-asar-archives)在包头中声明的大小计入总字节数。例如，包内 16 字节已全部读取，另有 1,024 字节存放在包外，报告会显示 `examined_bytes=16/1040`。审计不会打开包外文件，覆盖状态为部分覆盖，退出码为 2。要检查实际发布的包外文件，请单独审计 `app.asar.unpacked` 目录。
 
 在开发分支中，运行 `rea-aegis audit widget.aar --format json` 可以按 ZIP 的读取限制检查 [Android 库归档](https://developer.android.com/studio/projects/android-library#aar-contents)。例如，一次扫描可以同时发现 `assets/main.js.map` 中的嵌入源码和未展开的 `classes.jar`。嵌套归档会导致部分覆盖，退出码为 2。请单独审计对应的 JAR。若在发布目录中发现 AAR，也需单独审计该文件。审计不会验证 Android 清单或解析字节码。

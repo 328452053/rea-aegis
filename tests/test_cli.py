@@ -67,6 +67,42 @@ class CliTests(unittest.TestCase):
                 for command in ("rea-aegis", "audit", "harden", "verify", "--version"):
                     self.assertIn(command, result.stdout)
 
+    def test_http_map_prefix_enables_audit_only(self):
+        source, output = self.root / "dist", self.root / "copy"
+        source.mkdir()
+        path = source / "site.js.map"
+        candidate = "ghp_" + "x" * 36
+        # The escaped newline in the JSON hides the word boundary from a byte scan.
+        body = {
+            "version": 3,
+            "sources": ["site.ts"],
+            "names": [],
+            "mappings": "AAAA",
+            "sourcesContent": ["// originalMarker\n" + candidate],
+        }
+        data = b")]}'\n" + json.dumps(body).encode()
+        path.write_bytes(data)
+        result = self.cli("audit", source, "--format", "json")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertNotIn(candidate, result.stdout)
+        self.assertNotIn("originalMarker", result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["coverage"], "complete")
+        rows = {r["rule"]: r for r in report["findings"]}
+        self.assertEqual(
+            set(rows), {"source-map", "embedded-source", "credential-candidate"}
+        )
+        self.assertEqual(
+            rows["credential-candidate"]["source_pointer"], "/sourcesContent/0"
+        )
+        self.assertNotIn("byte_offset", rows["credential-candidate"])
+
+        result = self.cli("harden", source, output, "--remove-source-maps")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Cannot classify map", json.loads(result.stderr)["error"])
+        self.assertFalse(output.exists())
+        self.assertEqual(path.read_bytes(), data)
+
     def test_real_cli_audit_harden_verify_and_tamper(self):
         source = ROOT / "examples/demo"
         report = self.cli("audit", source, "--format", "json")
