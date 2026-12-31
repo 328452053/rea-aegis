@@ -89,6 +89,8 @@ INLINE_MAP = re.compile(
     rb"(?i:[#@][ \t]*sourceMappingURL[ \t]*=[ \t]*(data:\S*?))"
     rb"(?=\s|\*/|\\n//# sourceURL=webpack-internal:///|$)"
 )
+TEXT_REFERENCE = re.compile(REFERENCE.pattern.decode("ascii"), re.ASCII)
+TEXT_INLINE_MAP = re.compile(INLINE_MAP.pattern.decode("ascii"), re.ASCII)
 
 
 def inline_source_map(url: bytes) -> dict | None:
@@ -184,22 +186,39 @@ def filename_rules(path: PurePosixPath) -> Iterator[str]:
         yield "nested-archive"
 
 
-def _utf16_markers(data: bytes) -> Iterator[tuple[str, int]]:
+def _utf16_text(data: bytes) -> str:
     if data.startswith(codecs.BOM_UTF16_LE):
         encoding = "utf-16-le"
     elif data.startswith(codecs.BOM_UTF16_BE):
         encoding = "utf-16-be"
     else:
-        return
+        return ""
 
     # Explicit endianness keeps the BOM. Each lone surrogate occupies one
     # code unit, as does its replacement. The read may end mid-character.
-    text = data.decode(encoding, errors="replace")
-    for expression, rule in TEXT_SENSITIVE_RULES:
+    return data.decode(encoding, errors="replace")
+
+
+def _utf16_markers(text: str) -> Iterator[tuple[str, int]]:
+    for expression, rule in (
+        *TEXT_SENSITIVE_RULES,
+        (TEXT_REFERENCE, "source-map-reference"),
+    ):
         match = expression.search(text)
         if match:
-            # Non-BMP characters occupy two code units before the match.
-            yield rule, len(text[: match.start()].encode(encoding))
+            # Byte counts are independent of endianness and include surrogate pairs.
+            yield rule, len(text[: match.start()].encode("utf-16-le"))
+
+
+def _inline_maps(data: bytes, utf16: str) -> Iterator[tuple[int, bytes]]:
+    for match in INLINE_MAP.finditer(data):
+        yield match.start(), match.group(1)
+    # Advance by disjoint spans so many directives never rescan the same prefix.
+    previous = offset = 0
+    for match in TEXT_INLINE_MAP.finditer(utf16):
+        offset += len(utf16[previous : match.start()].encode("utf-16-le"))
+        previous = match.start()
+        yield offset, match.group(1).encode("utf-8")
 
 
 def inspect(
@@ -285,7 +304,8 @@ def inspect(
             # No matched values/snippets: sensitive content never enters a report.
             add(rule, offset=match.start())
             matched_rules.add(rule)
-    for rule, offset in _utf16_markers(member.data):
+    utf16 = _utf16_text(member.data)
+    for rule, offset in _utf16_markers(utf16):
         if rule not in matched_rules:
             add(rule, offset=offset)
             matched_rules.add(rule)
@@ -316,9 +336,8 @@ def inspect(
                     row["source_pointer"] = pointer
                     matched_rules.add(rule)
 
-        for inline in INLINE_MAP.finditer(member.data):
-            parsed = inline_source_map(inline.group(1))
-            at = inline.start()
+        for at, url in _inline_maps(member.data, utf16):
+            parsed = inline_source_map(url)
             if parsed is None:
                 add_inline(
                     "unexamined", at, "Inline source map could not be interpreted."

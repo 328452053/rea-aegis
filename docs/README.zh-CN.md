@@ -92,6 +92,8 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 
 在 [Windows PowerShell 5.1](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_character_encoding?view=powershell-5.1) 中，`Out-File` 默认写入 UTF-16LE 文本。开发分支的 `rea-aegis audit dist/export.txt --format json` 可以检查带字节序标记（BOM）的 UTF-16 大端和小端文本中的私钥头标记和凭据候选。`byte_offset` 从文件或归档成员开头按字节计算，包含 BOM。审计器不会猜测无 BOM 的文本是否为 UTF-16。
 
+例如，用 `Get-Content -Raw -Encoding UTF8 dist/main.js | Out-File export.js` 导出打包文件后，也要对副本运行 `rea-aegis audit export.js`。审计器会检查带 BOM 的 UTF-16 文本中的 `sourceMappingURL` 指令。内联映射可能仍含有原始源码。对于外部映射，只报告引用，不读取目标。
+
 私钥标记和凭据候选两条规则在每个文件或归档成员中各最多报告一次。报告优先给出原始字节直接命中的位置，其次是 UTF-16 文本中的位置。仅在内联映射中命中时，偏移量指向该映射的 `# sourceMappingURL` 或 `@ sourceMappingURL` 起点。
 
 两条发现的字节偏移量相同，也可能来自不同的源码。解码该位置的内联映射后，按 JSON 的 `source_pointer`、SARIF 的 `properties.sourcePointer` 或文本消息中的路径查找每条规则按文档顺序首次命中的源码。例如，`/sourcesContent/2` 指向第 3 项，可在同一映射的 `sources[2]` 查看对应的源文件名。报告不会输出映射中的源文件名或匹配值。审计不会验证凭据是否有效，也不会递归解析嵌入源码中的映射。
