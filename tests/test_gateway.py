@@ -148,6 +148,69 @@ def evaluate(value):
                 server.serve_forever.assert_called_once_with()
                 self.assertNotIn(start.call_args.args[2].__module__, sys.modules)
 
+    def test_deferred_handlers_fail_before_bind_and_release_the_module(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            key, handler = root / "master.key", root / "policy.py"
+            keygen(key)
+            handler.write_text(
+                """from functools import partial
+
+class Policy:
+    async def __call__(self, value):
+        return value
+
+    def stream(self, value):
+        yield value
+
+policy = Policy()
+configured = partial(policy)
+stream = policy.stream
+""",
+                encoding="utf-8",
+            )
+            for name in ("policy", "configured", "stream"):
+                with (
+                    self.subTest(name=name),
+                    patch("rea_aegis.gateway.GatewayServer") as start,
+                ):
+                    before = set(sys.modules)
+                    with self.assertRaisesRegex(ArtifactError, name):
+                        serve(key, f"{handler}:{name}", 8765)
+                    start.assert_not_called()
+                    self.assertFalse(
+                        any(
+                            module.startswith("rea_aegis_private_handler_")
+                            for module in set(sys.modules) - before
+                        )
+                    )
+
+    def test_synchronous_adapter_can_wrap_a_coroutine_function(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            key, handler = root / "master.key", root / "policy.py"
+            keygen(key)
+            handler.write_text(
+                """import asyncio
+import inspect
+from functools import wraps
+
+async def calculate(value):
+    return value * 3
+
+if hasattr(inspect, "markcoroutinefunction"):
+    inspect.markcoroutinefunction(calculate)
+
+@wraps(calculate)
+def evaluate(value):
+    return asyncio.run(calculate(value))
+""",
+                encoding="utf-8",
+            )
+            with patch("rea_aegis.gateway.GatewayServer") as start:
+                serve(key, f"{handler}:evaluate", 8765)
+                self.assertEqual(start.call_args.args[2](14), 42)
+
     def test_handler_import_failure_removes_its_module(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
