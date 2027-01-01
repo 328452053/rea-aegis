@@ -184,6 +184,30 @@ class HardenTests(unittest.TestCase):
         digest.assert_not_called()
         self.assertFalse(self.output.exists())
 
+    def test_omit_cannot_bypass_reserved_receipt_check_before_hashing(self):
+        entry = self.source / RECEIPT.upper()
+        entry.write_bytes(b"original")
+        if not (self.source / RECEIPT).exists():
+            entry = entry.rename(self.source / RECEIPT)
+        for preview in (True, False):
+            with (
+                self.subTest(preview=preview),
+                patch("rea_aegis.harden.file_digest") as digest,
+            ):
+                with self.assertRaisesRegex(ArtifactError, "reserved receipt path"):
+                    harden(self.source, self.output, omit=[entry.name], dry_run=preview)
+                digest.assert_not_called()
+                self.assertFalse(self.output.exists())
+                self.assertEqual(entry.read_bytes(), b"original")
+
+    def test_receipt_name_is_reserved_only_at_the_root(self):
+        nested = Path("assets") / RECEIPT
+        (self.source / nested.parent).mkdir()
+        (self.source / nested).write_bytes(b"nested")
+        result = self.harden()
+        self.assertEqual((self.output / nested).read_bytes(), b"nested")
+        self.assertTrue(verify(self.output, result["receipt_sha256"])["ok"])
+
     def test_uninterpretable_maps_are_not_deleted_by_suffix(self):
         (self.source / "main.js.map").write_text("runtime lookup table")
         with self.assertRaises(ArtifactError):

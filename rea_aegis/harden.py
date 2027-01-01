@@ -198,6 +198,16 @@ def _check_source_map(path: Path, name: str, facts: dict, limit: int) -> None:
         raise ArtifactError(f"Cannot classify map for automatic removal: {name}")
 
 
+def _receipt_path_occupied(source: Path) -> bool:
+    # A directory listing preserves spelling even when a lookup ignores case.
+    # Ask this directory directly, without following a link at the receipt path.
+    try:
+        (source / RECEIPT).lstat()
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def _preview(output: Path, receipt: dict) -> dict:
     # A dangling symlink also occupies the destination. Only the real run
     # can check write access and claim the name with an exclusive mkdir.
@@ -255,9 +265,10 @@ def harden(
     ) or resolved_source.is_relative_to(resolved_output):
         raise ArtifactError("Input and output must be disjoint directories")
     names, directories = tree_inventory(source, max_entries=max_entries)
-    if RECEIPT in names or RECEIPT in directories:
+    if RECEIPT in names or RECEIPT in directories or _receipt_path_occupied(source):
         raise ArtifactError(
-            "Input already uses the reserved receipt path; use the original release directory"
+            f"Input already uses the reserved receipt path {RECEIPT}. "
+            "Use the original release directory."
         )
     omitted = {safe_relative(name) for name in (omit or [])}
     unmatched = omitted.difference(names)

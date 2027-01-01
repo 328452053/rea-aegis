@@ -123,6 +123,8 @@ On the development branch, run `rea-aegis harden dist protected --remove-source-
 
 The preview reads the input files and applies the usual map and receipt size limits. Supply an unused output path under an existing directory. The command creates no copy or receipt, so it cannot verify the output, test write access or reserve the path. The report includes filenames and omits contents and hashes. After reviewing the list, rerun without `--dry-run` to process the current files and obtain the receipt hash.
 
+Both the preview and the copy reserve `.rea-aegis.json` at the input root, even with `--omit`. In a [case-insensitive directory](https://learn.microsoft.com/en-us/windows/wsl/case-sensitivity), a file or directory named `.REA-AEGIS.JSON` occupies that path too. Use the original release directory if you see this error. Nested names such as `assets/.rea-aegis.json` are allowed. The preview checks the input directory's lookup rules. A different output filesystem may have additional naming restrictions.
+
 ### Copying releases with many files
 
 On the development branch, `harden` and `verify` accept `--max-entries` just like `audit`. The default is 10,000. For example, a release with 10,000 scripts under `assets/` and one source map at the root has 10,002 entries. The input budget counts the directory and the map selected for removal.

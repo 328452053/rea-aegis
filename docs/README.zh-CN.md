@@ -27,6 +27,8 @@ rea-aegis verify ./protected --receipt-sha256 从可信外部位置记录的摘�
 
 预览仍会读取输入文件并检查映射与回执大小。请在已有目录下指定尚未使用的输出路径。预览不会创建副本或回执，也不会验证输出、测试写入权限或预留路径。报告包含文件名，不含文件内容和摘要。核对后去掉 `--dry-run` 重新运行，命令会按当时的文件生成副本并给出回执摘要。
 
+预览和复制都会检查输入根目录的回执保留路径 `.rea-aegis.json`，即使指定了 `--omit` 也一样。在[不区分大小写的目录](https://learn.microsoft.com/zh-cn/windows/wsl/case-sensitivity)中，名为 `.REA-AEGIS.JSON` 的文件或目录也会占用该路径。遇到此错误时，请改用原始发布目录。子目录中的 `assets/.rea-aegis.json` 可以保留。预览按输入目录的规则检查，输出所在的文件系统可能另有命名限制。
+
 开发分支的 `harden` 和 `verify` 也支持 `--max-entries`，默认上限为 10,000。假设 `dist/assets/` 下有 10,000 个脚本，`dist` 根目录下还有一份待移除的源码映射。计入 `assets` 目录和映射文件，输入共 10,002 项。可运行 `rea-aegis harden dist protected --remove-source-maps --max-entries 10002 --dry-run` 预览，核对后去掉 `--dry-run` 创建副本。
 
 移除映射后，运行 `rea-aegis verify protected --receipt-sha256 YOUR_RECORDED_SHA256 --max-entries 10001` 并填入之前记录的回执摘要。根目录和自动生成的回执不计入上限。每次运行单独指定限额，调高上限可能增加内存和耗时，回执仍不能超过 4 MiB。
