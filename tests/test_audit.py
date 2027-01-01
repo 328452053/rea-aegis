@@ -148,6 +148,56 @@ class AuditTests(unittest.TestCase):
         path.write_bytes(b"//# sourceMappingURL=data:application/json;base64,invalid")
         self.assertEqual(exit_status(audit(path), "high"), 2)
 
+    def test_base64_maps_ignore_url_encoded_ascii_whitespace_only(self):
+        path = self.root / "bundle.css"
+        prefix = b"/*# sourceMappingURL=data:application/json;base64,"
+        payload = base64.b64encode(source_map())
+        for escape, accepted in (
+            (b"%09%0A%0C%0D%20", True),
+            (b"%0B", False),
+            (b"%C2%A0", False),
+            (b"!", False),
+        ):
+            with self.subTest(escape=escape):
+                path.write_bytes(prefix + payload[:5] + escape + payload[5:] + b"*/")
+                report = audit(path)
+                self.assertEqual(exit_status(report, "high"), 1 if accepted else 2)
+                self.assertEqual(report["severity_counts"]["high"], int(accepted))
+
+    def test_base64_maps_reject_partial_excess_and_interior_padding(self):
+        path = self.root / "bundle.js"
+        prefix = b"//# sourceMappingURL=data:application/json;base64,"
+        data = source_map()
+        aligned = data + b" " * (-len(data) % 3)
+        full = base64.b64encode(aligned)
+        padded = base64.b64encode(aligned + b" ")
+        self.assertTrue(padded.endswith(b"=="))
+        for payload in (
+            padded[:-1],
+            full + b"=",
+            full + b"====",
+            full + b"A",
+            full[:4] + b"=" + full[4:],
+            full[:4] + b"====" + full[4:],
+        ):
+            with self.subTest(ending=payload[-8:]):
+                path.write_bytes(prefix + payload)
+                report = audit(path)
+                self.assertEqual(exit_status(report, "high"), 2)
+                self.assertEqual(
+                    [r["rule"] for r in report["findings"]],
+                    ["source-map-reference", "unexamined"],
+                )
+
+        # The inspected prefix can be a valid unpadded map even if the full
+        # member has unread data. Its finding cannot make coverage complete.
+        path.write_bytes(prefix + padded)
+        limit = len(prefix) + len(padded) - 2
+        report = audit(path, Limits(file_bytes=limit))
+        self.assertEqual(exit_status(report, "high"), 2)
+        self.assertEqual(report["examined_bytes"], limit)
+        self.assertIn("embedded-source", [r["rule"] for r in report["findings"]])
+
     def test_inline_source_markers_keep_first_location_and_prefer_raw_bytes(self):
         path = self.root / "bundle.js"
         header = b"-----BEGIN PRIVATE KEY-----"

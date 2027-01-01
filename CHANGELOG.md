@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Inspect inline Base64 source maps with omitted padding or percent-encoded ASCII whitespace. Report embedded sources at the original directive and keep malformed payloads marked as unexamined.
 - Locate JSON syntax errors in fully read standalone `.map` files. Audit reports, hardening errors and dry runs give the line and character column without including source text.
 - Detect files and directories that occupy the reserved `.rea-aegis.json` path under a different spelling on case-insensitive inputs. Both `harden` and `--dry-run` now report the conflict before hashing or copying files.
 - Reject gateway calls locally when JSON serialization would drop the required `input` field. Regenerate the Node client to get a `TypeError` before sending the request. Explicit `null` remains valid.

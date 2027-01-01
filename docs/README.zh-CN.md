@@ -116,6 +116,8 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 
 在开发分支中，用 `rea-aegis audit dist/main.js --format json` 可以检查 [webpack 的 `eval-source-map`](https://webpack.js.org/configuration/devtool/) 生成的内联映射。报告中的 `source-map` 表示发现映射，`embedded-source` 表示映射中含有非空源码。审计不会运行打包后的代码。要移除内联映射，请调整构建配置后重新打包。`harden --remove-source-maps` 只移除独立的映射文件。
 
+即使打包工具去掉了末尾的 `=` 或 `==`，`data:application/json;base64,...` 内联映射仍可能包含源码。审计按 [Fetch 数据 URL](https://fetch.spec.whatwg.org/#data-urls) 使用的 [Base64 解码规则](https://infra.spec.whatwg.org/#forgiving-base64-decode)处理内容，允许完全省略填充符，也会忽略 `%0A` 等经过百分号编码的 ASCII 空白字符。填充错误或字符非法时仍报告部分覆盖并返回 2。
+
 每个文件或归档成员最多产生一条 `embedded-source` 提示。例如，同一文件的两份内联映射中，[`sourcesContent`](https://tc39.es/ecma426/#sec-source-map-format) 分别为 `[null, "a"]` 和 `["b", "a", ""]`，则 JSON 中的 `embedded_source_count` 为 3。每个非空字符串计一次，重复内容也计入。`byte_offset` 指向首个包含源码的映射指令，`source_pointer` 给出该映射内的首个位置 `/sourcesContent/1`。
 
 独立的 `.map` 文件同样报告数量和位置，省略指令偏移量。计数包括索引映射中内嵌的各个分段。覆盖不完整时，只统计实际观察到的条目。文本报告显示数量和首个位置，SARIF 对应字段为 `properties.embeddedSourceCount` 和 `properties.sourcePointer`。

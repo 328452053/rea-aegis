@@ -102,6 +102,16 @@ def inline_source_map(url: bytes) -> dict | None:
     try:
         data = unquote_to_bytes(body)
         if header.lower().endswith(b";base64"):
+            # Fetch data URLs use WHATWG forgiving-base64 after percent decoding.
+            # Only ASCII whitespace and entirely omitted padding are optional.
+            data = data.translate(None, b"\t\n\f\r ")
+            remainder = len(data) % 4
+            if remainder:
+                if remainder == 1 or b"=" in data:
+                    return None
+                data += b"=" * (4 - remainder)
+            elif data.endswith(b"==="):
+                return None
             data = base64.b64decode(data, validate=True)
     except (ValueError, binascii.Error):
         return None
