@@ -90,6 +90,11 @@ def main(argv: list[str] | None = None) -> int:
     protect.add_argument("source", type=Path)
     protect.add_argument("output", type=Path)
     protect.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Preview omitted files, byte sizes and reasons without creating the output",
+    )
+    protect.add_argument(
         "--remove-source-maps",
         action="store_true",
         help="Omit interpretable .map files (explicit opt-in)",
@@ -233,6 +238,7 @@ def main(argv: list[str] | None = None) -> int:
                     remove_maps=args.remove_source_maps,
                     omit=args.omit,
                     max_map_bytes=args.max_map_bytes,
+                    dry_run=args.dry_run,
                 )
                 if args.command == "harden"
                 else verify(

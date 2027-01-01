@@ -23,6 +23,10 @@ rea-aegis verify ./protected --receipt-sha256 从可信外部位置记录的摘�
 
 加固仅支持目录副本，输出目录必须不存在且与输入互不包含。不会改写输入，也不会自动删除源码文件、执行应用或访问网络。
 
+在开发分支中，运行 `rea-aegis harden dist protected --remove-source-maps --omit .env --dry-run` 可预览副本将排除的文件。JSON 中的 `dry_run` 为 `true`，`kept_files`、`removed_files` 和 `removed_bytes` 分别表示保留文件数、排除文件数和排除文件的总字节数。`removed` 按相对路径列出每项的 `path`、`bytes` 和 `reason`。例如，`.env` 标记为 `explicit-omit`，识别出的 `main.js.map` 标记为 `source-map`。显式排除优先，同一文件只统计一次。
+
+预览仍会读取输入文件并检查映射与回执大小。请在已有目录下指定尚未使用的输出路径。预览不会创建副本或回执，也不会验证输出、测试写入权限或预留路径。报告包含文件名，不含文件内容和摘要。核对后去掉 `--dry-run` 重新运行，命令会按当时的文件生成副本并给出回执摘要。
+
 在 Windows 上，`dist/assets` 这样的[目录联接点](https://learn.microsoft.com/en-us/windows/win32/fileio/hard-links-and-junctions)可能指向发布目录外的共享文件。开发分支的 `rea-aegis audit dist` 将联接点记为一个 `unexamined` 条目，跳过其内容并继续检查其他文件，最终报告部分覆盖并返回 2。`harden` 和 `verify` 会拒绝联接点，即使目标文件与回执一致。三条命令都拒绝以联接点作为输入根目录。
 
 请把需要发布的文件放进普通目录后重试。检查范围包括所选根目录和遍历到的子项，不逐级检查输入路径的上级目录。运行期间请保持目录结构和内容稳定。
