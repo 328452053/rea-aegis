@@ -62,7 +62,7 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 - 重复 ZIP 文件名保留不同序号身份，不用后一个覆盖前一个。
 - 预算不足、无法读取、加密、外部 ASAR 成员、链接、嵌套归档等保持“部分覆盖”，不会静默算通过。
 - 只输出敏感命中的规则与字节位置，不输出匹配值；文件名和选定路径仍会出现在报告中。
-- 不支持 ZIP64、多卷 ZIP、ZIP/ASAR 改写或递归解包；原生二进制只做有限字节标记检查，不解码其语义。
+- v0.1.1 不支持 ZIP64。开发分支仅对下文的 Windows 应用包及其捆绑包支持特定的单卷 ZIP64 布局。仍不支持多卷 ZIP、ZIP/ASAR 改写或递归解包。原生二进制只做有限字节标记检查，不解码其语义。
 
 默认限制：10,000 项、每成员 2 MiB、累计内容 64 MiB、ZIP 载体 32 MiB、归档头 4 MiB。内容预算可用 `--max-file-bytes` 和 `--max-total-bytes` 明确提高。
 
@@ -113,6 +113,10 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 如果将 HTTP 响应正文保存为 `site.js.map`，首行可能以 `)]}'` 开头。[映射规范](https://tc39.es/ecma426/#sec-FetchSourceMap)允许 HTTP(S) 响应带上这行前缀。在开发分支中，`rea-aegis audit site.js.map` 会在解析映射时跳过该行，字节偏移量与读取限额仍计入前缀。内联数据 URL 和 `harden --remove-source-maps` 仍要求映射内容能直接解析为 JSON。
 
 在开发分支中，`rea-aegis audit app.asar` 会将[包外文件](https://www.electronjs.org/docs/latest/tutorial/asar-archives#adding-unpacked-files-to-asar-archives)在包头中声明的大小计入总字节数。例如，包内 16 字节已全部读取，另有 1,024 字节存放在包外，报告会显示 `examined_bytes=16/1040`。审计不会打开包外文件，覆盖状态为部分覆盖，退出码为 2。要检查实际发布的包外文件，请单独审计 `app.asar.unpacked` 目录。
+
+在开发分支中，运行 `rea-aegis audit Demo.msix --format json` 或传入 `.appx` 文件，可逐项检查 Windows 应用包。例如，`zip[2]/Assets/app.js.map` 上的 `embedded-source` 表示包中第 3 项包含原始源码。实测 Windows SDK 10.0.26100.0 的 [MakeAppx](https://learn.microsoft.com/en-us/windows/msix/package/create-app-package-with-makeappx-tool) 也会给小包写入 ZIP64 记录。此处支持经典 ZIP 及实测的固定长度单卷 ZIP64 尾部，仍使用 ZIP 原有的读取限制，默认包大小上限为 32 MiB。
+
+审计 [Windows 捆绑包](https://learn.microsoft.com/en-us/windows/msix/package/app-package-formats)（`.msixbundle`、`.appxbundle`）时只读取外层条目。包内的应用包会触发 `nested-archive` 和部分覆盖，退出码为 2。请分别审计各应用包，包括清单引用的外部包。工具不会跟随清单引用、安装应用或验证包签名。
 
 在开发分支中，运行 `rea-aegis audit widget.aar --format json` 可以按 ZIP 的读取限制检查 [Android 库归档](https://developer.android.com/studio/projects/android-library#aar-contents)。例如，一次扫描可以同时发现 `assets/main.js.map` 中的嵌入源码和未展开的 `classes.jar`。嵌套归档会导致部分覆盖，退出码为 2。请单独审计对应的 JAR。若在发布目录中发现 AAR，也需单独审计该文件。审计不会验证 Android 清单或解析字节码。
 

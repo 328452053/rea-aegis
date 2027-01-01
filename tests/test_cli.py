@@ -428,6 +428,54 @@ class CliTests(unittest.TestCase):
         self.assertEqual(broken.returncode, 2, broken.stdout)
         self.assertTrue(json.loads(broken.stdout)["errors"])
 
+    def test_windows_app_package_exposes_sources_and_bundle_stays_partial(self):
+        package = self.root / "Demo.MSIX"
+        bundle = self.root / "Demo.msixbundle"
+
+        def make_package(path, manifest, name, payload):
+            # Exercise ZIP64 member metadata without a multi-gigabyte fixture.
+            with (
+                patch.object(zipfile, "ZIP64_LIMIT", 0),
+                zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive,
+            ):
+                archive.writestr(manifest, b"<Package/>")
+                archive.write(payload, name)
+            # MakeAppx fills every classic disk, count and size/offset field.
+            data = bytearray(path.read_bytes())
+            data[-18:-2] = b"\xff" * 16
+            path.write_bytes(data)
+
+        make_package(
+            package,
+            "AppxManifest.xml",
+            "Assets/main.js.map",
+            ROOT / "examples/demo/main.js.map",
+        )
+        make_package(
+            bundle, "AppxMetadata/AppxBundleManifest.xml", package.name, package
+        )
+        result = self.cli("audit", package, "--format", "json")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["coverage"], "complete")
+        self.assertEqual(report["members"], 2)
+        self.assertEqual(
+            [(r["rule"], r["path"]) for r in report["findings"]],
+            [
+                ("source-map", "zip[1]/Assets/main.js.map"),
+                ("embedded-source", "zip[1]/Assets/main.js.map"),
+            ],
+        )
+        result = self.cli("audit", bundle, "--format", "json")
+        self.assertEqual(result.returncode, 2, result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["coverage"], "partial")
+        self.assertEqual(report["errors"], [])
+        self.assertEqual(
+            [(r["rule"], r["path"]) for r in report["findings"]],
+            [("nested-archive", "zip[1]/Demo.MSIX")],
+        )
+
     def test_nuget_symbols_report_pdb_and_respect_zip_limits(self):
         package = self.root / "Example.1.0.0.snupkg"
         with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as archive:
