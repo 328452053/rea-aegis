@@ -104,6 +104,10 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 
 在开发分支中，用 `rea-aegis audit dist/main.js --format json` 可以检查 [webpack 的 `eval-source-map`](https://webpack.js.org/configuration/devtool/) 生成的内联映射。报告中的 `source-map` 表示发现映射，`embedded-source` 表示映射中含有非空源码。审计不会运行打包后的代码。要移除内联映射，请调整构建配置后重新打包。`harden --remove-source-maps` 只移除独立的映射文件。
 
+每个文件或归档成员最多产生一条 `embedded-source` 提示。例如，同一文件的两份内联映射中，[`sourcesContent`](https://tc39.es/ecma426/#sec-source-map-format) 分别为 `[null, "a"]` 和 `["b", "a", ""]`，则 JSON 中的 `embedded_source_count` 为 3。每个非空字符串计一次，重复内容也计入。`byte_offset` 指向首个包含源码的映射指令，`source_pointer` 给出该映射内的首个位置 `/sourcesContent/1`。
+
+独立的 `.map` 文件同样报告数量和位置，省略指令偏移量。计数包括索引映射中内嵌的各个分段。覆盖不完整时，只统计实际观察到的条目。文本报告显示数量和首个位置，SARIF 对应字段为 `properties.embeddedSourceCount` 和 `properties.sourcePointer`。
+
 使用 webpack 的 [`inline-source-map`](https://webpack.js.org/configuration/devtool/) 时，压缩时删除的注释仍可能保留在映射的 `sourcesContent` 中。开发分支会逐份检查其中的源码。即使私钥头标记只存在于编码后的源码里，`rea-aegis audit dist/main.js --fail-on critical` 在完整扫描后也会返回 1。
 
 在 [Windows PowerShell 5.1](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_character_encoding?view=powershell-5.1) 中，`Out-File` 默认写入 UTF-16LE 文本。开发分支的 `rea-aegis audit dist/export.txt --format json` 可以检查带字节序标记（BOM）的 UTF-16 大端和小端文本中的私钥头标记和凭据候选。`byte_offset` 从文件或归档成员开头按字节计算，包含 BOM。审计器不会猜测无 BOM 的文本是否为 UTF-16。

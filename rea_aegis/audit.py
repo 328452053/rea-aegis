@@ -293,6 +293,19 @@ def inspect(
         row.update(examined_bytes=read, declared_bytes=member.size)
         if limited_by:
             row["limited_by"] = limited_by
+
+    # Keep one finding per member, even for bundles with a map per module.
+    # Count during the existing walk and retain only the first location.
+    embedded_count = 0
+    first_pointer = None
+    embedded_row = None
+
+    def record_embedded(pointer: str):
+        nonlocal embedded_count, first_pointer
+        if embedded_count == 0:
+            first_pointer = pointer
+        embedded_count += 1
+
     name = path.name.lower()
     source_hits: dict[str, str] = {}
     if name.endswith(".map"):
@@ -300,6 +313,7 @@ def inspect(
         if parsed is not None:
             # JSON escapes can hide a marker or change its word boundaries.
             def record_source(source: str, pointer: str):
+                record_embedded(pointer)
                 for expression, rule in TEXT_SENSITIVE_RULES:
                     if rule not in source_hits and expression.search(source):
                         source_hits[rule] = pointer
@@ -307,7 +321,7 @@ def inspect(
             add("source-map")
             embedded, external = source_map_contents(parsed, on_source_at=record_source)
             if embedded:
-                add("embedded-source")
+                embedded_row = add("embedded-source")
             if external:
                 add(
                     "unexamined",
@@ -347,6 +361,7 @@ def inspect(
 
         def inspect_source(source: str, pointer: str):
             # Scan one original at a time. Never expand maps inside sources.
+            record_embedded(pointer)
             for expression, rule in TEXT_SENSITIVE_RULES:
                 if rule not in matched_rules and expression.search(source):
                     row = add(
@@ -369,14 +384,24 @@ def inspect(
                 embedded, external = source_map_contents(
                     parsed, on_source_at=inspect_source
                 )
-                if embedded:
-                    add_inline("embedded-source", at)
+                if embedded and embedded_row is None:
+                    embedded_row = add("embedded-source", offset=at)
                 if external:
                     add_inline(
                         "unexamined",
                         at,
                         "Indexed source map references unread external sections.",
                     )
+
+    if embedded_row is not None:
+        embedded_row.update(
+            source_pointer=first_pointer, embedded_source_count=embedded_count
+        )
+        unit = "entry" if embedded_count == 1 else "entries"
+        embedded_row["message"] = (
+            f"Found {embedded_count} nonempty sourcesContent {unit} in this member. "
+            f"First at {first_pointer}."
+        )
     for rule in filename_rules(path):
         if rule == "nested-archive" and name.endswith(COMPRESSED_ASSET_SUFFIXES):
             add(
@@ -497,6 +522,8 @@ def sarif(report: dict) -> dict:
             properties["limitedBy"] = row["limited_by"]
         if "source_pointer" in row:
             properties["sourcePointer"] = row["source_pointer"]
+        if "embedded_source_count" in row:
+            properties["embeddedSourceCount"] = row["embedded_source_count"]
         return properties
 
     return {
