@@ -117,6 +117,12 @@ Automatic removal requires a recognizable v3 source map. A malformed or oversize
 
 The input is unchanged. Kept files retain their exact bytes, empty directories are preserved, and POSIX executable bits are checked. `audit` and `harden` operate on file bytes. `run-native` explicitly executes an authenticated ELF payload; `gateway-serve` runs your selected server-side handler. Symlinks and special files are refused during hardening and verification.
 
+### Checking Windows directory junctions
+
+A [directory junction](https://learn.microsoft.com/en-us/windows/win32/fileio/hard-links-and-junctions) such as `dist/assets` can point to a shared directory outside the release. On the development branch, `rea-aegis audit dist` reports the junction as one `unexamined` entry, skips its contents and continues checking other files. Coverage is partial and the exit code is 2.
+
+`harden` and `verify` refuse junctions, even if the linked files match the receipt. All three commands reject a junction selected as the root. Stage the files you intend to ship in a regular directory and rerun the command. These checks cover the selected root and entries encountered below it. They do not check every parent of the supplied path. Keep the tree stable while the command runs.
+
 ### Removing large source maps
 
 On the development branch, `harden --remove-source-maps` parses up to 2 MiB per map by default. A [webpack source map](https://webpack.js.org/configuration/devtool/) can exceed that size when it includes the original sources. If a map is too large, the command exits with code 2. The JSON error on stderr gives its relative `path`, its size in `map_bytes` and the current `max_map_bytes`.

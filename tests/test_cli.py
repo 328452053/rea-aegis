@@ -1277,6 +1277,73 @@ class CliTests(unittest.TestCase):
         self.assertNotIn("path", error)
         self.assertNotIn("mismatched_fields", error)
 
+    @unittest.skipUnless(os.name == "nt", "Windows directory junctions")
+    def test_directory_junctions_stay_out_of_audits_and_hardened_copies(self):
+        import _winapi
+
+        source, output = self.root / "dist", self.root / "copy"
+        shared = self.root / "shared"
+        source.mkdir()
+        shared.mkdir()
+        (source / "app.js").write_bytes(b"demo")
+        (source / "dev.txt").touch()
+        (shared / "outside.py").write_bytes(b"# local")
+        _winapi.CreateJunction(str(shared), str(source / "assets"))
+
+        scan = self.cli("audit", source, "--max-entries", 3, "--format", "json")
+        self.assertEqual(scan.returncode, 2, scan.stdout)
+        report = json.loads(scan.stdout)
+        self.assertEqual(report["coverage"], "partial")
+        self.assertEqual(report["members"], 3)
+        self.assertEqual(report["examined_bytes"], 4)
+        self.assertEqual(report["errors"], [])
+        self.assertEqual(
+            [(r["rule"], r["path"]) for r in report["findings"]],
+            [("unexamined", "assets")],
+        )
+        self.assertIn("junction", report["findings"][0]["message"])
+        self.assertNotIn("outside.py", scan.stdout)
+
+        copy = self.cli("harden", source, output, "--omit", "dev.txt")
+        self.assertEqual(copy.returncode, 2, copy.stdout)
+        self.assertIn("junction", json.loads(copy.stderr)["error"])
+        self.assertFalse(output.exists())
+        self.assertEqual((shared / "outside.py").read_bytes(), b"# local")
+
+    @unittest.skipUnless(os.name == "nt", "Windows directory junctions")
+    def test_junction_roots_and_linked_copies_are_refused(self):
+        import _winapi
+
+        source, output = self.root / "dist", self.root / "copy"
+        (source / "assets").mkdir(parents=True)
+        (source / "assets/index.html").write_bytes(b"same bytes")
+        (source / "dev.txt").touch()
+        copy = self.cli("harden", source, output, "--omit", "dev.txt")
+        self.assertEqual(copy.returncode, 0, copy.stderr)
+        pin = json.loads(copy.stdout)["receipt_sha256"]
+        alias = self.root / "alias"
+        _winapi.CreateJunction(str(output), str(alias))
+        scan = self.cli("audit", alias, "--format", "json")
+        self.assertEqual(scan.returncode, 2)
+        report = json.loads(scan.stdout)
+        self.assertEqual(report["members"], 0)
+        self.assertIn("junction", report["errors"][0])
+        verify = self.cli("verify", alias, "--receipt-sha256", pin)
+        self.assertEqual(verify.returncode, 2)
+        self.assertIn("junction", json.loads(verify.stderr)["error"])
+        extra = self.root / "extra"
+        copy = self.cli("harden", alias, extra, "--omit", "assets/index.html")
+        self.assertEqual(copy.returncode, 2)
+        self.assertIn("junction", json.loads(copy.stderr)["error"])
+        self.assertFalse(extra.exists())
+
+        # An identical inventory and bytes should not mask a linked directory.
+        (output / "assets").rename(self.root / "original")
+        _winapi.CreateJunction(str(self.root / "original"), str(output / "assets"))
+        verify = self.cli("verify", output, "--receipt-sha256", pin)
+        self.assertEqual(verify.returncode, 2)
+        self.assertIn("junction", json.loads(verify.stderr)["error"])
+
     def test_verify_summarizes_changes_across_files_on_request(self):
         source, output = self.root / "dist", self.root / "copy"
         (source / "assets").mkdir(parents=True)

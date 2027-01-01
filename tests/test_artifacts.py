@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from contextlib import contextmanager
@@ -66,6 +67,23 @@ class LimitTests(unittest.TestCase):
             self.assertEqual(
                 [row.path for row in rows], ["nested", "top", "nested/child"]
             )
+
+    @unittest.skipUnless(os.name == "nt", "Windows directory junctions")
+    def test_pending_directory_is_rechecked_before_scandir(self):
+        import _winapi
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            child = root / "child"
+            child.mkdir()
+            rows = directory_members(root, Limits())
+            self.assertEqual(next(rows).kind, "directory")
+            child.rename(root / "original")
+            _winapi.CreateJunction(str(root / "original"), str(child))
+            with patch("rea_aegis.artifacts.os.scandir") as scan:
+                with self.assertRaisesRegex(ArtifactError, "junction"):
+                    next(rows)
+                scan.assert_not_called()
 
     def test_zero_entry_budget_accepts_only_empty_directories(self):
         with tempfile.TemporaryDirectory() as directory:

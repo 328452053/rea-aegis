@@ -23,6 +23,10 @@ rea-aegis verify ./protected --receipt-sha256 从可信外部位置记录的摘�
 
 加固仅支持目录副本，输出目录必须不存在且与输入互不包含。不会改写输入，也不会自动删除源码文件、执行应用或访问网络。
 
+在 Windows 上，`dist/assets` 这样的[目录联接点](https://learn.microsoft.com/en-us/windows/win32/fileio/hard-links-and-junctions)可能指向发布目录外的共享文件。开发分支的 `rea-aegis audit dist` 将联接点记为一个 `unexamined` 条目，跳过其内容并继续检查其他文件，最终报告部分覆盖并返回 2。`harden` 和 `verify` 会拒绝联接点，即使目标文件与回执一致。三条命令都拒绝以联接点作为输入根目录。
+
+请把需要发布的文件放进普通目录后重试。检查范围包括所选根目录和遍历到的子项，不逐级检查输入路径的上级目录。运行期间请保持目录结构和内容稳定。
+
 `--omit` 需要指定相对于输入目录的现有文件路径，不支持通配符。在 Windows 上，`--omit config\local.txt` 和 `--omit config/local.txt` 指向同一文件，回执统一使用 `/`。移除 source map 同样需要显式选择，无法解释或超过读取限制的 `.map` 会拒绝自动删除。
 
 在开发分支中，`harden --remove-source-maps` 对单个映射文件的默认解析上限为 2 MiB。[webpack 生成的映射](https://webpack.js.org/configuration/devtool/)包含原始源码时可能超过这个上限。命令会在创建副本前返回 2，标准错误流中的 JSON 会给出相对路径 `path`、文件字节数 `map_bytes` 和当前上限 `max_map_bytes`。

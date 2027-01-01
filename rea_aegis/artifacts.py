@@ -149,6 +149,23 @@ def regular_file(path: Path) -> Iterator[BinaryIO]:
             raise ArtifactError(f"File path changed while reading: {path}")
 
 
+def _is_junction(info: os.stat_result) -> bool:
+    # Windows lstat reports a junction as a directory. Its reparse tag
+    # distinguishes the two even on Python 3.11, before Path.is_junction().
+    return os.name == "nt" and info.st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+
+
+def require_directory(path: Path, message: str) -> None:
+    try:
+        info = path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        raise ArtifactError(message) from None
+    if _is_junction(info):
+        raise ArtifactError(f"Refusing Windows directory junction: {path}")
+    if not stat.S_ISDIR(info.st_mode):
+        raise ArtifactError(message)
+
+
 def directory_members(root: Path, limits: Limits) -> Iterator[Member]:
     """No implicit ignore list: hidden files and .git are also inspected."""
     count = 0
@@ -157,8 +174,7 @@ def directory_members(root: Path, limits: Limits) -> Iterator[Member]:
     while pending:
         directory = pending.pop()
         # Refuse links again at traversal time, including directory replacements.
-        if not stat.S_ISDIR(directory.lstat().st_mode):
-            raise ArtifactError(f"Directory changed during traversal: {directory}")
+        require_directory(directory, f"Directory changed during traversal: {directory}")
         with os.scandir(directory) as entries:
             children = []
             for item in entries:
@@ -180,6 +196,8 @@ def directory_members(root: Path, limits: Limits) -> Iterator[Member]:
             info = path.lstat()
             if stat.S_ISLNK(info.st_mode):
                 yield Member(relative, info.st_size, b"", "symlink")
+            elif _is_junction(info):
+                yield Member(relative, info.st_size, b"", "junction")
             elif stat.S_ISDIR(info.st_mode):
                 yield Member(relative, 0, b"", "directory")
                 pending.append(path)
@@ -453,7 +471,7 @@ def asar_members(path: Path, limits: Limits) -> Iterator[Member]:
 
 
 def members(path: Path, limits: Limits) -> Iterator[Member]:
-    if path.is_dir() and not path.is_symlink():
+    if stat.S_ISDIR(path.lstat().st_mode):
         yield from directory_members(path, limits)
     elif path.suffix.lower() in ZIP_SUFFIXES:
         yield from zip_members(path, limits)
