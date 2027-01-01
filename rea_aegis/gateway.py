@@ -347,13 +347,16 @@ class HandlerLoadError(ArtifactError):
             self.details["module"] = error.name
 
 
-def _check_handler_kind(target, function_name: str) -> None:
+def _check_handler(target, function_name: str) -> None:
     # Inspect the code that will actually run. A synchronous adapter can
     # inherit __wrapped__ and coroutine markers from an async function.
+    configured = type(target) is partial
     while type(target) is partial:
         target = target.func
+    bound = type(target) is MethodType
     if type(target) not in (FunctionType, MethodType):
         target = inspect.getattr_static(type(target), "__call__", None)
+        bound = type(target) is not staticmethod
     if type(target) in (MethodType, staticmethod, classmethod):
         target = target.__func__
     if type(target) is not FunctionType:
@@ -361,7 +364,8 @@ def _check_handler_kind(target, function_name: str) -> None:
 
     # Skip unsupported flags on other Python implementations. Never call
     # the handler with sample input or try to consume its result at startup.
-    flags = getattr(target.__code__, "co_flags", 0)
+    code = target.__code__
+    flags = getattr(code, "co_flags", 0)
     for flag, kind in (
         ("CO_COROUTINE", "a coroutine function"),
         ("CO_ASYNC_GENERATOR", "an asynchronous generator function"),
@@ -372,6 +376,29 @@ def _check_handler_kind(target, function_name: str) -> None:
                 f"Selected handler {function_name!r} is {kind}. "
                 "Use a synchronous handler that returns a JSON value."
             )
+
+    # A partial may already supply some arguments or leave placeholders.
+    if configured or not hasattr(inspect, "CO_VARARGS"):
+        return
+
+    # Count the actual argument slots without following __wrapped__ or
+    # evaluating deferred annotations. Bound calls also pass self or cls.
+    supplied = 2 if bound else 1
+    positional = code.co_argcount
+    keyword_only = code.co_varnames[positional : positional + code.co_kwonlyargcount]
+    kw_defaults = target.__kwdefaults__ or {}
+    if supplied < positional - len(target.__defaults__ or ()):
+        reason = "requires more positional arguments"
+    elif supplied > positional and not flags & inspect.CO_VARARGS:
+        reason = "does not accept a positional request"
+    elif any(name not in kw_defaults for name in keyword_only):
+        reason = "requires keyword-only arguments"
+    else:
+        return
+    raise ArtifactError(
+        f"Selected handler {function_name!r} {reason}. "
+        "The gateway passes one positional argument."
+    )
 
 
 @contextmanager
@@ -394,7 +421,7 @@ def _loaded_handler(path: str, function_name: str):
             raise ArtifactError(
                 f"Selected handler {function_name!r} is missing or not callable"
             )
-        _check_handler_kind(evaluate, function_name)
+        _check_handler(evaluate, function_name)
         yield evaluate
     finally:
         if sys.modules.get(name) is module:

@@ -185,6 +185,85 @@ stream = policy.stream
                         )
                     )
 
+    def test_incompatible_handler_arguments_stop_before_bind(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            key, handler = root / "master.key", root / "policy.py"
+            keygen(key)
+            handler.write_text(
+                """class Policy:
+    def __call__(self, request, *, unit): return request
+    def total(self, request, unit): return request
+
+policy = Policy()
+total = policy.total
+def keywords(**kwargs): pass
+def required(*args, unit, **kwargs): pass
+""",
+                encoding="utf-8",
+            )
+            for name in ("policy", "total", "keywords", "required"):
+                with (
+                    self.subTest(name=name),
+                    patch("rea_aegis.gateway.GatewayServer") as start,
+                ):
+                    before = set(sys.modules)
+                    with self.assertRaisesRegex(
+                        ArtifactError, "one positional argument"
+                    ):
+                        serve(key, f"{handler}:{name}", 8765)
+                    start.assert_not_called()
+                    self.assertFalse(
+                        any(
+                            module.startswith("rea_aegis_private_handler_")
+                            for module in set(sys.modules) - before
+                        )
+                    )
+
+    def test_handler_argument_check_uses_the_actual_python_callable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            key, handler = root / "master.key", root / "policy.py"
+            keygen(key)
+            handler.write_text(
+                """from __future__ import annotations
+from functools import partial, wraps
+
+def scale(unit, quantity): return unit * quantity
+@wraps(scale)
+def adapted(value, /): return scale(3, value)
+def options(value: Unknown, unit=3, *, offset=0): return value * unit + offset
+def variadic(*args): return args[0] * 3
+configured = partial(scale, 3)
+
+class Policy:
+    def __call__(self, request): return request * 3
+policy = Policy()
+bound = policy.__call__
+
+class Static:
+    @staticmethod
+    def __call__(request): return request * 3
+static = Static()
+""",
+                encoding="utf-8",
+            )
+            for name in (
+                "adapted",
+                "options",
+                "variadic",
+                "configured",
+                "policy",
+                "bound",
+                "static",
+            ):
+                with (
+                    self.subTest(name=name),
+                    patch("rea_aegis.gateway.GatewayServer") as start,
+                ):
+                    serve(key, f"{handler}:{name}", 8765)
+                    self.assertEqual(start.call_args.args[2](14), 42)
+
     def test_synchronous_adapter_can_wrap_a_coroutine_function(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
