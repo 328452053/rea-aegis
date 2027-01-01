@@ -15,6 +15,7 @@ from .harden import (
     InvalidOmissions,
     ReceiptFileMismatch,
     ReceiptInventoryMismatch,
+    ReceiptMismatchSummary,
     SourceMapTooLarge,
     harden,
     verify,
@@ -116,6 +117,11 @@ def main(argv: list[str] | None = None) -> int:
         "--receipt-sha256",
         metavar="TRUSTED_DIGEST",
         help="Pin a receipt hash recorded outside the output",
+    )
+    check.add_argument(
+        "--summarize-mismatches",
+        action="store_true",
+        help="After inventory matches, check all files and report counts and up to 10 examples",
     )
     generate = commands.add_parser(
         "keygen", help="Create an external owner-only 32-byte protection key"
@@ -229,7 +235,11 @@ def main(argv: list[str] | None = None) -> int:
                     max_map_bytes=args.max_map_bytes,
                 )
                 if args.command == "harden"
-                else verify(args.directory, args.receipt_sha256)
+                else verify(
+                    args.directory,
+                    args.receipt_sha256,
+                    summarize_mismatches=args.summarize_mismatches,
+                )
             )
         print(json.dumps(result, indent=2))
         return 0
@@ -249,6 +259,12 @@ def main(argv: list[str] | None = None) -> int:
             details["mismatched_fields"] = error.mismatched_fields
         elif isinstance(error, ReceiptInventoryMismatch):
             details["inventory"] = error.inventory
+        elif isinstance(error, ReceiptMismatchSummary):
+            details["file_mismatches"] = {
+                "count": error.count,
+                "field_counts": error.field_counts,
+                "examples": error.examples,
+            }
         elif isinstance(error, HandlerLoadError):
             details["handler_error"] = error.details
         print(json.dumps(details), file=sys.stderr)

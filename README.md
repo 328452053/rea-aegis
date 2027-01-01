@@ -129,7 +129,9 @@ On the development branch, `verify` exits with code 2 and writes JSON to stderr 
 
 Once the inventory matches, use `path` to identify the first mismatched file and `mismatched_fields` to see which checks failed. A same-length edit changes `sha256`. Converting LF to CRLF also changes `bytes`. On POSIX, a lost executable bit can produce just `["executable"]`.
 
-These errors omit file contents and digest values. A wrong receipt pin stops verification before either comparison.
+If a packaging step may have rewritten several files, run `rea-aegis verify ./protected --receipt-sha256 YOUR_RECORDED_SHA256 --summarize-mismatches`. Once the inventory matches, this reads every file even after a mismatch. On failure, `file_mismatches.count` counts each changed file once. `field_counts` counts failures per field, so one file can contribute to several fields. `examples` shows up to ten changed files in relative path order, each with its `path` and `mismatched_fields`.
+
+These errors omit file contents and digest values. A wrong receipt pin stops verification before either comparison. If a read fails or the final inventory differs, verification reports that error without partial totals.
 
 ### CI exit codes
 

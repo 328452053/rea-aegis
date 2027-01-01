@@ -12,7 +12,9 @@ from rea_aegis.harden import (
     InvalidOmissions,
     ReceiptFileMismatch,
     ReceiptInventoryMismatch,
+    ReceiptMismatchSummary,
     canonical,
+    file_digest,
     harden,
     verify,
 )
@@ -193,6 +195,57 @@ class HardenTests(unittest.TestCase):
             {"files": {"unexpected": {"count": 12, "paths": names[:10]}}},
         )
 
+    def test_summary_bounds_sorted_examples_but_counts_all_changes(self):
+        names = [f"part-{i:02}.js" for i in range(12)]
+        for name in names:
+            (self.source / name).touch()
+        self.harden()
+        path = self.output / RECEIPT
+        receipt = json.loads(path.read_bytes())
+        receipt["files"].reverse()
+        path.write_bytes(canonical(receipt))
+        for name in names:
+            (self.output / name).write_bytes(b"changed")
+
+        with patch("rea_aegis.harden.file_digest", wraps=file_digest) as digest:
+            with self.assertRaises(ReceiptFileMismatch) as first:
+                verify(self.output)
+            self.assertEqual(first.exception.path, names[-1])
+            digest.assert_called_once_with(self.output / names[-1])
+            digest.reset_mock()
+            with self.assertRaises(ReceiptMismatchSummary) as caught:
+                verify(self.output, summarize_mismatches=True)
+            self.assertEqual(digest.call_count, len(names) + 1)  # main.js is unchanged
+        summary = caught.exception
+        self.assertEqual(summary.count, 12)
+        self.assertEqual(summary.field_counts, {"sha256": 12, "bytes": 12})
+        self.assertEqual([item["path"] for item in summary.examples], names[:10])
+
+    def test_summary_stops_before_hashing_on_wrong_pin_or_inventory(self):
+        self.harden()
+        (self.output / "extra").touch()
+        with patch("rea_aegis.harden.file_digest") as digest:
+            with self.assertRaisesRegex(ArtifactError, "externally pinned"):
+                verify(self.output, "0" * 64, summarize_mismatches=True)
+            with self.assertRaises(ReceiptInventoryMismatch):
+                verify(self.output, summarize_mismatches=True)
+            digest.assert_not_called()
+
+    def test_summary_does_not_report_partial_counts_if_inventory_changes(self):
+        self.harden()
+        (self.output / "main.js").write_bytes(b"changed")
+
+        def add_after_read(path):
+            facts = file_digest(path)
+            (self.output / "extra").touch()
+            return facts
+
+        with (
+            patch("rea_aegis.harden.file_digest", side_effect=add_after_read),
+            self.assertRaisesRegex(ArtifactError, "inventory changed"),
+        ):
+            verify(self.output, summarize_mismatches=True)
+
     def test_verify_reports_file_replaced_by_directory_under_both_kinds(self):
         self.harden()
         path = self.output / "main.js"
@@ -350,6 +403,9 @@ class HardenTests(unittest.TestCase):
             verify(self.output)
         self.assertEqual(caught.exception.path, "main.js")
         self.assertEqual(caught.exception.mismatched_fields, ("executable",))
+        with self.assertRaises(ReceiptMismatchSummary) as summary:
+            verify(self.output, summarize_mismatches=True)
+        self.assertEqual(summary.exception.field_counts, {"executable": 1})
 
     @unittest.skipIf(os.name == "nt", "Requires POSIX symlink creation")
     def test_link_input_is_refused_even_when_omitted(self):
