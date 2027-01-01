@@ -110,6 +110,19 @@ import { evaluate } from './client.mjs';
 const result = await evaluate({ quantity: 3 });
 ```
 
+### Supplying a JSON input
+
+The gateway requires an `input` field. With a valid token, calling
+`await evaluate(undefined)` used to send only the nonce and receive HTTP 400.
+New clients generated on the development branch throw a local `TypeError` if
+[`JSON.stringify`](https://tc39.es/ecma262/multipage/structured-data.html#sec-serializejsonproperty)
+would omit the field. This includes functions and symbols, and applies after
+`toJSON()` runs. Pass `null` explicitly if the handler expects a null value.
+
+Regenerate existing clients with `gateway-client` to get this check. Nested
+values keep their usual omission rules. For example, passing
+`{input: undefined, items: [undefined]}` sends `{"items":[null]}` as the input.
+
 ### Checking numeric inputs
 
 On the development branch, newly generated clients reject `NaN`, `Infinity`
