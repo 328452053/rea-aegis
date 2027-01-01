@@ -27,6 +27,12 @@ rea-aegis verify ./protected --receipt-sha256 从可信外部位置记录的摘�
 
 预览仍会读取输入文件并检查映射与回执大小。请在已有目录下指定尚未使用的输出路径。预览不会创建副本或回执，也不会验证输出、测试写入权限或预留路径。报告包含文件名，不含文件内容和摘要。核对后去掉 `--dry-run` 重新运行，命令会按当时的文件生成副本并给出回执摘要。
 
+开发分支的 `harden` 和 `verify` 也支持 `--max-entries`，默认上限为 10,000。假设 `dist/assets/` 下有 10,000 个脚本，`dist` 根目录下还有一份待移除的源码映射。计入 `assets` 目录和映射文件，输入共 10,002 项。可运行 `rea-aegis harden dist protected --remove-source-maps --max-entries 10002 --dry-run` 预览，核对后去掉 `--dry-run` 创建副本。
+
+移除映射后，运行 `rea-aegis verify protected --receipt-sha256 YOUR_RECORDED_SHA256 --max-entries 10001` 并填入之前记录的回执摘要。根目录和自动生成的回执不计入上限。每次运行单独指定限额，调高上限可能增加内存和耗时，回执仍不能超过 4 MiB。
+
+超出条目上限时，命令返回 2。标准错误流中的 JSON 用 `entry_limit.directory` 标出停止枚举的目录，用 `entry_limit.minimum_entries` 给出已知的条目数下限。遇到首个超额条目就会停止，实际总数可能更大。
+
 在 Windows 上，`dist/assets` 这样的[目录联接点](https://learn.microsoft.com/en-us/windows/win32/fileio/hard-links-and-junctions)可能指向发布目录外的共享文件。开发分支的 `rea-aegis audit dist` 将联接点记为一个 `unexamined` 条目，跳过其内容并继续检查其他文件，最终报告部分覆盖并返回 2。`harden` 和 `verify` 会拒绝联接点，即使目标文件与回执一致。三条命令都拒绝以联接点作为输入根目录。
 
 请把需要发布的文件放进普通目录后重试。检查范围包括所选根目录和遍历到的子项，不逐级检查输入路径的上级目录。运行期间请保持目录结构和内容稳定。

@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .artifacts import Limits
+from .artifacts import Limits, TreeEntryLimitError
 from .audit import SEVERITY, audit, exit_status, sarif
 from .harden import (
     InvalidOmissions,
@@ -118,6 +118,14 @@ def main(argv: list[str] | None = None) -> int:
         "verify", help="Verify output inventory and file bytes against its receipt"
     )
     check.add_argument("directory", type=Path)
+    for command in (protect, check):
+        command.add_argument(
+            "--max-entries",
+            type=budget,
+            default=defaults.files,
+            help="Maximum files and directories, excluding the root and generated "
+            f"receipt (default: {defaults.files})",
+        )
     check.add_argument(
         "--receipt-sha256",
         metavar="TRUSTED_DIGEST",
@@ -238,12 +246,14 @@ def main(argv: list[str] | None = None) -> int:
                     remove_maps=args.remove_source_maps,
                     omit=args.omit,
                     max_map_bytes=args.max_map_bytes,
+                    max_entries=args.max_entries,
                     dry_run=args.dry_run,
                 )
                 if args.command == "harden"
                 else verify(
                     args.directory,
                     args.receipt_sha256,
+                    max_entries=args.max_entries,
                     summarize_mismatches=args.summarize_mismatches,
                 )
             )
@@ -251,7 +261,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     except (OSError, ValueError, RuntimeError) as error:
         details = {"ok": False, "error": str(error)}
-        if isinstance(error, InvalidOmissions):
+        if isinstance(error, TreeEntryLimitError):
+            details["error"] += " Check --max-entries."
+            details["entry_limit"] = {
+                "directory": error.directory,
+                "minimum_entries": error.minimum_entries,
+            }
+        elif isinstance(error, InvalidOmissions):
             details["invalid_omissions"] = {
                 "missing": error.missing,
                 "directories": error.directories,

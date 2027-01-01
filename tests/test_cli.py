@@ -103,6 +103,44 @@ class CliTests(unittest.TestCase):
         self.assertFalse(output.exists())
         self.assertEqual(path.read_bytes(), data)
 
+    def test_copy_entry_budget_counts_directories_and_omissions_but_not_receipt(self):
+        source, output = self.root / "dist", self.root / "copy"
+        (source / "assets").mkdir(parents=True)
+        (source / "assets/main.js").write_bytes(b"run()")
+        (source / "assets/data.json").write_bytes(b"{}")
+        (source / ".env").write_bytes(b"MODE=demo")
+        args = ("harden", source, output, "--omit", ".env")
+        for options in (("--dry-run",), ()):
+            with self.subTest(options=options):
+                result = self.cli(*args, "--max-entries", 3, *options)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertFalse(output.exists())
+                error = json.loads(result.stderr)
+                self.assertIn("--max-entries", error["error"])
+                self.assertEqual(
+                    error["entry_limit"], {"directory": "assets", "minimum_entries": 4}
+                )
+
+        preview = self.cli(*args, "--max-entries", 4, "--dry-run")
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertEqual(json.loads(preview.stdout)["removed_files"], 1)
+        self.assertFalse(output.exists())
+        copied = self.cli(*args, "--max-entries", 4)
+        self.assertEqual(copied.returncode, 0, copied.stderr)
+        pin = json.loads(copied.stdout)["receipt_sha256"]
+        check = ("verify", output, "--receipt-sha256", pin)
+        limited = self.cli(*check, "--max-entries", 2)
+        self.assertEqual(limited.returncode, 2, limited.stderr)
+        error = json.loads(limited.stderr)
+        self.assertIn("Entry limit exceeded (2)", error["error"])
+        self.assertEqual(
+            error["entry_limit"], {"directory": "assets", "minimum_entries": 3}
+        )
+        verified = self.cli(*check, "--max-entries", 3)
+        self.assertEqual(verified.returncode, 0, verified.stderr)
+        self.assertTrue(json.loads(verified.stdout)["receipt_pinned"])
+
     def test_harden_dry_run_matches_actual_omissions_without_creating_output(self):
         source, output = self.root / "dist", self.root / "protected"
         (source / "assets").mkdir(parents=True)

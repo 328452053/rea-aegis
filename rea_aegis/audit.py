@@ -437,7 +437,6 @@ def audit(path: Path, limits: Limits = Limits()) -> dict:
         if isinstance(error, ArchiveLimitError):
             exceeded = error.exceeded
         elif isinstance(error, TreeEntryLimitError):
-            # Only audit exposes this option. Hardening shares the directory reader.
             message += " Check --max-entries."
             entry_limit = {
                 "directory": error.directory,
