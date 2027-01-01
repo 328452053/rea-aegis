@@ -523,6 +523,47 @@ class CliTests(unittest.TestCase):
                             "region", row["locations"][0]["physicalLocation"]
                         )
 
+    def test_web_archive_exposes_sources_and_ear_reports_unread_modules(self):
+        web = self.root / "portal.war"
+        with zipfile.ZipFile(web, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("WEB-INF/web.xml", b"<web-app/>")
+            archive.write(ROOT / "examples/demo/main.js.map", "assets/main.js.map")
+
+        result = self.cli("audit", web, "--format", "json")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["coverage"], "complete")
+        self.assertEqual(report["members"], 2)
+        self.assertEqual(
+            [(r["rule"], r["path"]) for r in report["findings"]],
+            [
+                ("source-map", "zip[1]/assets/main.js.map"),
+                ("embedded-source", "zip[1]/assets/main.js.map"),
+            ],
+        )
+
+        suite = self.root / "suite.ear"
+        with zipfile.ZipFile(suite, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("META-INF/application.xml", b"<application/>")
+            archive.write(web, "portal.WAR")
+            archive.writestr("lib/shared.jar", b"opaque")
+            archive.writestr("config/.env.production", b"MODE=demo")
+
+        result = self.cli("audit", suite, "--format", "json")
+        self.assertEqual(result.returncode, 2, result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["coverage"], "partial")
+        self.assertEqual(report["members"], 4)
+        self.assertEqual(report["errors"], [])
+        self.assertEqual(
+            [(r["rule"], r["path"]) for r in report["findings"]],
+            [
+                ("nested-archive", "zip[1]/portal.WAR"),
+                ("nested-archive", "zip[2]/lib/shared.jar"),
+                ("environment-file", "zip[3]/config/.env.production"),
+            ],
+        )
+
     def test_android_library_inspects_assets_but_keeps_nested_jar_partial(self):
         classes = self.root / "classes.jar"
         with zipfile.ZipFile(classes, "w") as jar:
