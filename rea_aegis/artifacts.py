@@ -117,6 +117,7 @@ class Member:
     size: int
     data: bytes
     kind: str = "file"
+    open_error: str | None = None
 
 
 def identity(info: os.stat_result) -> tuple:
@@ -317,6 +318,26 @@ def _zip_preflight(
     return count, shift
 
 
+def _read_zip_member(
+    archive: zipfile.ZipFile, item: zipfile.ZipInfo, label: str, limit: int
+) -> Member:
+    try:
+        source = archive.open(item)
+    except RuntimeError as error:
+        # zipfile raises NotImplementedError for unsupported methods and
+        # RuntimeError for missing codecs. No content has been read yet.
+        return Member(
+            label,
+            item.file_size,
+            b"",
+            "unreadable",
+            open_error=f"Cannot read {label!r} (compression method {item.compress_type}): {error}",
+        )
+    # Read failures may have already consumed the budget. Stop as before.
+    with source:
+        return Member(label, item.file_size, source.read(limit))
+
+
 def zip_members(path: Path, limits: Limits) -> Iterator[Member]:
     with regular_file(path) as stream:
         size = os.fstat(stream.fileno()).st_size
@@ -349,17 +370,15 @@ def zip_members(path: Path, limits: Limits) -> Iterator[Member]:
                 elif item.flag_bits & 1:
                     yield Member(label, item.file_size, b"", "encrypted")
                 else:
+                    limit = min(item.file_size, limits.file_bytes, remaining)
                     try:
-                        with archive.open(item) as source:
-                            data = source.read(
-                                min(item.file_size, limits.file_bytes, remaining)
-                            )
+                        member = _read_zip_member(archive, item, label, limit)
                     except _ZIP_READ_ERRORS as error:
                         raise ArtifactError(
                             f"Cannot read {label!r}: {error}"
                         ) from error
-                    remaining -= len(data)
-                    yield Member(label, item.file_size, data)
+                    remaining -= len(member.data)
+                    yield member
     # zipfile can read these members, but zipimport rejects negative shifts.
     # Keep their findings and report partial coverage after the identity check.
     if shift < 0:
