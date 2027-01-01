@@ -41,6 +41,10 @@ rea-aegis verify ./protected --receipt-sha256 从可信外部位置记录的摘�
 
 `--omit` 需要指定相对于输入目录的现有文件路径，不支持通配符。在 Windows 上，`--omit config\local.txt` 和 `--omit config/local.txt` 指向同一文件，回执统一使用 `/`。移除 source map 同样需要显式选择，无法解释或超过读取限制的 `.map` 会拒绝自动删除。
 
+开发分支会提示独立 `.map` 文件中的 JSON 语法错误位置，例如 `Invalid JSON at line 4, column 8.`。行号和字符列号从 1 开始，提示不包含源码。`audit` 将位置写入 `unexamined` 条目的 `json_location`，SARIF 中对应 `properties.jsonLocation`。如果文件只读了一部分，或 JSON 语法正确但映射结构不受支持，则不标注语法错误位置。
+
+运行 `harden --remove-source-maps` 或加上 `--dry-run` 时，可在标准错误流的 JSON 中查看相对路径 `path`、行号 `json_location.line` 和列号 `json_location.column`。
+
 在开发分支中，`harden --remove-source-maps` 对单个映射文件的默认解析上限为 2 MiB。[webpack 生成的映射](https://webpack.js.org/configuration/devtool/)包含原始源码时可能超过这个上限。命令会在创建副本前返回 2，标准错误流中的 JSON 会给出相对路径 `path`、文件字节数 `map_bytes` 和当前上限 `max_map_bytes`。
 
 例如，运行 `rea-aegis harden dist protected --remove-source-maps --max-map-bytes 4194304` 可把单个映射的上限调到 4 MiB。解析 JSON 需要的内存可能超过文件大小，请根据构建机器的可用内存选择上限。此选项必须与 `--remove-source-maps` 一起使用，不改变 `audit` 的限制。计算摘要时仍会分块读取整个文件。用 `--omit` 明确指定的文件会跳过映射识别。

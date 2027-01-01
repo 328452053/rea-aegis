@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Locate JSON syntax errors in fully read standalone `.map` files. Audit reports, hardening errors and dry runs give the line and character column without including source text.
 - Detect files and directories that occupy the reserved `.rea-aegis.json` path under a different spelling on case-insensitive inputs. Both `harden` and `--dry-run` now report the conflict before hashing or copying files.
 - Reject gateway calls locally when JSON serialization would drop the required `input` field. Regenerate the Node client to get a `TypeError` before sending the request. Explicit `null` remains valid.
 - Set `--max-entries` for `harden`, its dry run and `verify`. The default stays at 10,000 files and directories. Errors report where enumeration stopped and the minimum number of entries observed, excluding the generated receipt.

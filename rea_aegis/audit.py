@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import codecs
+import json
 import re
 import zipfile
 from collections.abc import Callable, Iterator
@@ -107,7 +108,13 @@ def inline_source_map(url: bytes) -> dict | None:
     return source_map(data)
 
 
-def source_map(data: bytes, *, allow_http_prefix: bool = False) -> dict | None:
+def source_map(
+    data: bytes,
+    *,
+    allow_http_prefix: bool = False,
+    syntax_location: dict[str, int] | None = None,
+) -> dict | None:
+    """Optionally record a JSON syntax position without retaining the document."""
     try:
         if allow_http_prefix and data.startswith(b")]}'"):
             # ECMA-426 FetchSourceMap leaves the first CR or LF as whitespace
@@ -118,6 +125,17 @@ def source_map(data: bytes, *, allow_http_prefix: bool = False) -> dict | None:
             value = parse_json(data[newline.start() :].decode("utf-8"))
         else:
             value = parse_json(data)
+    except json.JSONDecodeError as error:
+        if syntax_location is not None:
+            # JSONDecodeError counts LF. Include lone CR line breaks without
+            # double-counting CRLF or allocating a copy of the source text.
+            doc, pos = error.doc, error.pos
+            lone_cr = doc.count("\r", 0, pos) - doc.count("\r\n", 0, pos)
+            syntax_location.update(
+                line=error.lineno + lone_cr,
+                column=min(error.colno, pos - doc.rfind("\r", 0, pos)),
+            )
+        return None
     except (ValueError, UnicodeError, RecursionError):
         return None
     if (
@@ -309,7 +327,13 @@ def inspect(
     name = path.name.lower()
     source_hits: dict[str, str] = {}
     if name.endswith(".map"):
-        parsed = source_map(member.data, allow_http_prefix=True)
+        # The end of a budget-limited read can look like a syntax error.
+        location = {}
+        parsed = source_map(
+            member.data,
+            allow_http_prefix=True,
+            syntax_location=location if read == member.size else None,
+        )
         if parsed is not None:
             # JSON escapes can hide a marker or change its word boundaries.
             def record_source(source: str, pointer: str):
@@ -327,6 +351,12 @@ def inspect(
                     "unexamined",
                     "Indexed source map references unread external sections.",
                 )
+        elif location:
+            row = add(
+                "unexamined",
+                f"Invalid JSON at line {location['line']}, column {location['column']}.",
+            )
+            row["json_location"] = location
         else:
             add(
                 "unexamined",
@@ -521,6 +551,8 @@ def sarif(report: dict) -> dict:
             properties["limitedBy"] = row["limited_by"]
         if "source_pointer" in row:
             properties["sourcePointer"] = row["source_pointer"]
+        if "json_location" in row:
+            properties["jsonLocation"] = row["json_location"]
         if "embedded_source_count" in row:
             properties["embeddedSourceCount"] = row["embedded_source_count"]
         return properties
