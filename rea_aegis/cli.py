@@ -16,6 +16,7 @@ from .harden import (
     ReceiptFileMismatch,
     ReceiptInventoryMismatch,
     ReceiptMismatchSummary,
+    SourceMapSyntaxError,
     SourceMapTooLarge,
     harden,
     verify,
@@ -272,6 +273,8 @@ def main(argv: list[str] | None = None) -> int:
                 "missing": error.missing,
                 "directories": error.directories,
             }
+        elif isinstance(error, SourceMapSyntaxError):
+            details.update(path=error.path, json_location=error.location)
         elif isinstance(error, SourceMapTooLarge):
             details.update(
                 path=error.path, map_bytes=error.size, max_map_bytes=error.limit

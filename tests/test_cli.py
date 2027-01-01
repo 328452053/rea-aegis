@@ -67,6 +67,48 @@ class CliTests(unittest.TestCase):
                 for command in ("rea-aegis", "audit", "harden", "verify", "--version"):
                     self.assertIn(command, result.stdout)
 
+    def test_map_json_syntax_location_is_shared_without_showing_source(self):
+        source, output = self.root / "dist", self.root / "copy"
+        (source / "assets").mkdir(parents=True)
+        path = source / "assets/main.js.map"
+        data = (
+            '{\n  "version": 3,\n  "sourcesContent": ["privateMarker"],\n  "界": !\n}'
+        )
+        path.write_bytes(data.encode())
+        location = {"line": 4, "column": 8}
+        for fmt in ("text", "json", "sarif"):
+            with self.subTest(fmt=fmt):
+                result = self.cli("audit", source, "--format", fmt)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stderr, "")
+                self.assertNotIn("privateMarker", result.stdout)
+                self.assertIn("Invalid JSON at line 4, column 8", result.stdout)
+                if fmt == "json":
+                    report = json.loads(result.stdout)
+                    self.assertEqual(report["coverage"], "partial")
+                    (row,) = report["findings"]
+                    self.assertEqual(row["rule"], "unexamined")
+                    self.assertEqual(row["json_location"], location)
+                if fmt == "sarif":
+                    (row,) = json.loads(result.stdout)["runs"][0]["results"]
+                    self.assertEqual(row["properties"]["jsonLocation"], location)
+                    self.assertNotIn("region", row["locations"][0]["physicalLocation"])
+
+        for options in (("--dry-run",), ()):
+            with self.subTest(options=options):
+                result = self.cli(
+                    "harden", source, output, "--remove-source-maps", *options
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+                self.assertNotIn("privateMarker", result.stderr)
+                details = json.loads(result.stderr)
+                self.assertIn("Invalid JSON at line 4, column 8", details["error"])
+                self.assertEqual(details["path"], "assets/main.js.map")
+                self.assertEqual(details["json_location"], location)
+                self.assertFalse(output.exists())
+                self.assertEqual(path.read_bytes(), data.encode())
+
     def test_http_map_prefix_enables_audit_only(self):
         source, output = self.root / "dist", self.root / "copy"
         source.mkdir()

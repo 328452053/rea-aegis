@@ -77,6 +77,32 @@ class AuditTests(unittest.TestCase):
                     "source-map", [r["rule"] for r in truncated["findings"]]
                 )
 
+    def test_json_syntax_positions_include_the_http_prefix_line(self):
+        path = self.root / "bundle.js.map"
+        for ending in (b"\r", b"\n", b"\r\n"):
+            with self.subTest(ending=ending):
+                path.write_bytes(
+                    b")]}' extra" + ending + b"{" + ending + b'  "version": !}'
+                )
+                (row,) = audit(path)["findings"]
+                self.assertEqual(row["json_location"], {"line": 3, "column": 14})
+
+    def test_partial_reads_and_non_syntax_errors_have_no_json_position(self):
+        path = self.root / "bundle.js.map"
+        data = source_map()
+        path.write_bytes(data)
+        report = audit(path, Limits(file_bytes=len(data) - 1))
+        self.assertEqual(report["coverage"], "partial")
+        for row in report["findings"]:
+            self.assertNotIn("json_location", row)
+            self.assertNotIn("Invalid JSON", row["message"])
+        for data in (b'{"version":2}', b'{"a":1,"a":2}', b"\xff"):
+            with self.subTest(data=data):
+                path.write_bytes(data)
+                (row,) = audit(path)["findings"]
+                self.assertEqual(row["rule"], "unexamined")
+                self.assertNotIn("json_location", row)
+
     def test_http_map_prefix_requires_one_leading_line_and_a_separate_map(self):
         path = self.root / "bundle.map"
         body = source_map()

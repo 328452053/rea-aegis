@@ -41,6 +41,16 @@ class InvalidOmissions(ArtifactError):
         return "Every --omit must name an existing regular input file"
 
 
+class SourceMapSyntaxError(ArtifactError):
+    def __init__(self, path: str, location: dict[str, int]):
+        super().__init__(
+            f"Cannot classify map for automatic removal: {path}. "
+            f"Invalid JSON at line {location['line']}, column {location['column']}."
+        )
+        self.path = path
+        self.location = location
+
+
 class SourceMapTooLarge(ArtifactError):
     """A candidate for automatic removal exceeds the parsing budget."""
 
@@ -194,7 +204,10 @@ def _check_source_map(path: Path, name: str, facts: dict, limit: int) -> None:
         data = stream.read(size)
     if hashlib.sha256(data).hexdigest() != facts["sha256"]:
         raise ArtifactError(f"Input changed while classifying source map: {name}")
-    if source_map(data) is None:
+    location = {}
+    if source_map(data, syntax_location=location) is None:
+        if location:
+            raise SourceMapSyntaxError(name, location)
         raise ArtifactError(f"Cannot classify map for automatic removal: {name}")
 
 
