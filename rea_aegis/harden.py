@@ -16,8 +16,9 @@ from .artifacts import (
     ArtifactError,
     Limits,
     directory_members,
-    regular_file,
     parse_json,
+    regular_file,
+    require_directory,
 )
 from .audit import source_map
 
@@ -203,10 +204,9 @@ def harden(
             "Select --remove-source-maps or at least one explicit --omit file"
         )
     source, output = source.absolute(), output.absolute()
-    if source.is_symlink() or not source.is_dir():
-        raise ArtifactError(
-            "Hardening requires a regular directory, not a symlink/archive"
-        )
+    require_directory(
+        source, "Hardening requires a regular directory, not a symlink/archive"
+    )
     # Resolve existing parents before deciding containment, including parent aliases.
     resolved_source, resolved_output = source.resolve(), output.resolve()
     if resolved_output.is_relative_to(
@@ -325,8 +325,7 @@ def verify(
         ):
             raise ArtifactError("Expected a 64-character hexadecimal receipt SHA-256")
         expected_receipt = expected_receipt.lower()
-    if root.is_symlink() or not root.is_dir():
-        raise ArtifactError("Verification requires a regular directory")
+    require_directory(root, "Verification requires a regular directory")
     with regular_file(root / RECEIPT) as stream:
         data = stream.read(RECEIPT_LIMIT + 1)
     if len(data) > RECEIPT_LIMIT:
