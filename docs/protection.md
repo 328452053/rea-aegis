@@ -83,6 +83,14 @@ objects and Python implementations of `__call__`. Startup never calls the
 handler to sample its output. A synchronous function that returns a coroutine
 or another value that cannot be serialized will still fail at request time.
 
+The gateway passes the entire JSON input as **one positional argument**. For
+example, wrap `price(quantity, unit_price)` in `evaluate(order)` and call
+`price(order["quantity"], order["unit_price"])` inside the wrapper. On the
+development branch, `gateway-serve` also exits with code 2 before listening
+if a Python function, bound method or ordinary Python `__call__` cannot accept
+that call. Optional parameters and `*args` are supported. The argument check
+skips `functools.partial` and callables without an inspectable Python function.
+
 If loading the `.py` module or looking up the function raises `SyntaxError` or
 `ImportError` (including subclasses), the command also exits with code 2
 before opening the listener. Check `handler_error.type` in the stderr JSON.

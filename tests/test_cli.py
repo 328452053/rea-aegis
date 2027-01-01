@@ -1652,6 +1652,32 @@ await assert.rejects(evaluate(1, "fixture"), error => error === failure);
                 self.assertIn("synchronous handler", details["error"])
                 self.assertNotIn("private-value", result.stderr)
 
+    def test_gateway_serve_explains_incompatible_handler_arguments(self):
+        key, handler = self.root / "master.key", self.root / "policy.py"
+        self.assertEqual(self.cli("keygen", key).returncode, 0)
+        handler.write_text(
+            "def empty(): pass\n"
+            "def price(quantity, unit, currency='private-value'): pass\n"
+            "def calculate(order, *, private_rate): pass\n",
+            encoding="utf-8",
+        )
+        for name, reason in (
+            ("empty", "does not accept a positional request"),
+            ("price", "requires more positional arguments"),
+            ("calculate", "requires keyword-only arguments"),
+        ):
+            with self.subTest(name=name):
+                result = self.cli(
+                    "gateway-serve", "--key-file", key, "--handler", f"{handler}:{name}"
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                details = json.loads(result.stderr)
+                self.assertFalse(details["ok"])
+                self.assertIn(f"{name!r} {reason}", details["error"])
+                self.assertIn("one positional argument", details["error"])
+                self.assertNotIn("private", result.stderr)
+
     def test_gateway_serve_reports_syntax_location_without_source(self):
         key, handler = self.root / "master.key", self.root / "policy.py"
         self.assertEqual(self.cli("keygen", key).returncode, 0)
