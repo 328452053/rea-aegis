@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Detect files and directories that occupy the reserved `.rea-aegis.json` path under a different spelling on case-insensitive inputs. Both `harden` and `--dry-run` now report the conflict before hashing or copying files.
 - Reject gateway calls locally when JSON serialization would drop the required `input` field. Regenerate the Node client to get a `TypeError` before sending the request. Explicit `null` remains valid.
 - Set `--max-entries` for `harden`, its dry run and `verify`. The default stays at 10,000 files and directories. Errors report where enumeration stopped and the minimum number of entries observed, excluding the generated receipt.
 - Audit Java `.war` and `.ear` deployments with the bounded ZIP reader. Report nested modules as partial coverage so a compressed web application cannot silently pass as a single scanned file.

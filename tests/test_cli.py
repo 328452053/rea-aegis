@@ -141,6 +141,40 @@ class CliTests(unittest.TestCase):
         self.assertEqual(verified.returncode, 0, verified.stderr)
         self.assertTrue(json.loads(verified.stdout)["receipt_pinned"])
 
+    def test_harden_checks_receipt_spelling_against_the_input_filesystem(self):
+        for kind in ("file", "directory"):
+            with self.subTest(kind=kind):
+                source, output = self.root / kind, self.root / f"{kind}-copy"
+                source.mkdir()
+                entry = source / ".REA-AEGIS.JSON"
+                if kind == "file":
+                    entry.write_bytes(b"original")
+                else:
+                    entry.mkdir()
+                args = ("harden", source, output, "--remove-source-maps")
+                preview = self.cli(*args, "--dry-run")
+                self.assertFalse(output.exists())
+                actual = self.cli(*args)
+                if (source / ".rea-aegis.json").exists():
+                    self.assertEqual(preview.returncode, 2, preview.stderr)
+                    self.assertEqual(actual.returncode, 2, actual.stderr)
+                    self.assertEqual(preview.stdout, "")
+                    self.assertEqual(actual.stderr, preview.stderr)
+                    error = json.loads(actual.stderr)["error"]
+                    self.assertIn("reserved receipt path", error)
+                    self.assertIn(".rea-aegis.json", error)
+                    self.assertFalse(output.exists())
+                else:
+                    self.assertEqual(preview.returncode, 0, preview.stderr)
+                    self.assertEqual(actual.returncode, 0, actual.stderr)
+                    self.assertTrue((output / ".rea-aegis.json").is_file())
+                    copy = output / entry.name
+                    if kind == "file":
+                        self.assertEqual(copy.read_bytes(), b"original")
+                    else:
+                        self.assertTrue(copy.is_dir())
+                self.assertTrue(entry.exists())
+
     def test_harden_dry_run_matches_actual_omissions_without_creating_output(self):
         source, output = self.root / "dist", self.root / "protected"
         (source / "assets").mkdir(parents=True)
