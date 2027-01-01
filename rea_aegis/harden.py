@@ -15,6 +15,7 @@ from . import __version__
 from .artifacts import (
     ArtifactError,
     Limits,
+    TreeEntryLimitError,
     directory_members,
     parse_json,
     regular_file,
@@ -150,23 +151,35 @@ def file_digest(path: Path, destination: Path | None = None) -> dict:
 
 
 def tree_inventory(
-    root: Path, *, includes_receipt: bool = False
+    root: Path, *, max_entries: int | None = None, includes_receipt: bool = False
 ) -> tuple[list[str], list[str]]:
     paths, directories = [], []
     # Only inventory here; byte hashing/copying is streamed separately.
-    defaults = Limits()
+    if max_entries is None:
+        max_entries = Limits().files
+    elif type(max_entries) is not int or max_entries < 0:
+        raise ArtifactError("max_entries must be a nonnegative integer")
     limits = Limits(
-        files=defaults.files + int(includes_receipt), file_bytes=0, total_bytes=0
+        files=max_entries + int(includes_receipt), file_bytes=0, total_bytes=0
     )
-    for item in directory_members(root, limits):
-        if item.kind == "directory":
-            directories.append(safe_relative(item.path))
-            continue
-        if item.kind != "file":
-            raise ArtifactError(
-                f"Hardening/verification refuses {item.kind}: {item.path}"
-            )
-        paths.append(safe_relative(item.path))
+    try:
+        for item in directory_members(root, limits):
+            if item.kind == "directory":
+                directories.append(safe_relative(item.path))
+                continue
+            if item.kind != "file":
+                raise ArtifactError(
+                    f"Hardening/verification refuses {item.kind}: {item.path}"
+                )
+            paths.append(safe_relative(item.path))
+    except TreeEntryLimitError as error:
+        if not includes_receipt:
+            raise
+        # Report the same units as the caller's budget. At most one entry
+        # in the lower bound can be the generated receipt.
+        raise TreeEntryLimitError(
+            error.directory, max_entries, error.minimum_entries - 1
+        ) from error
     return sorted(paths), sorted(directories)
 
 
@@ -218,6 +231,7 @@ def harden(
     remove_maps: bool = False,
     omit: list[str] | None = None,
     max_map_bytes: int | None = None,
+    max_entries: int | None = None,
     dry_run: bool = False,
 ) -> dict:
     if max_map_bytes is None:
@@ -240,7 +254,7 @@ def harden(
         resolved_source
     ) or resolved_source.is_relative_to(resolved_output):
         raise ArtifactError("Input and output must be disjoint directories")
-    names, directories = tree_inventory(source)
+    names, directories = tree_inventory(source, max_entries=max_entries)
     if RECEIPT in names or RECEIPT in directories:
         raise ArtifactError(
             "Input already uses the reserved receipt path; use the original release directory"
@@ -296,7 +310,7 @@ def harden(
                 facts = file_digest(source / name, output / name)
                 if facts != before[name]:
                     raise ArtifactError(f"Input changed during copy: {name}")
-        if tree_inventory(source) != (names, directories):
+        if tree_inventory(source, max_entries=max_entries) != (names, directories):
             raise ArtifactError("Input inventory changed during hardening")
         for name in names:
             if file_digest(source / name) != before[name]:
@@ -304,7 +318,7 @@ def harden(
         with (output / RECEIPT).open("xb") as stream:
             stream.write(encoded)
         digest = hashlib.sha256(encoded).hexdigest()
-        verification = verify(output)
+        verification = verify(output, max_entries=max_entries)
         if verification["receipt_sha256"] != digest:
             raise ArtifactError("Receipt changed during hardening")
         return {
@@ -346,6 +360,7 @@ def verify(
     root: Path,
     expected_receipt: str | None = None,
     *,
+    max_entries: int | None = None,
     summarize_mismatches: bool = False,
 ) -> dict:
     if expected_receipt is not None:
@@ -401,7 +416,9 @@ def verify(
         raise ArtifactError("Invalid directory receipt")
     for name in directories:
         safe_relative(name)
-    names, actual_directories = tree_inventory(root, includes_receipt=True)
+    names, actual_directories = tree_inventory(
+        root, max_entries=max_entries, includes_receipt=True
+    )
     inventory = {}
     if files := _inventory_changes(set(names), set(expected) | {RECEIPT}):
         inventory["files"] = files
@@ -428,7 +445,10 @@ def verify(
         field_counts.update(mismatched)
         if len(examples) < REPORT_PATH_LIMIT:
             examples.append({"path": name, "mismatched_fields": mismatched})
-    if tree_inventory(root, includes_receipt=True) != (names, actual_directories):
+    if tree_inventory(root, max_entries=max_entries, includes_receipt=True) != (
+        names,
+        actual_directories,
+    ):
         raise ArtifactError("Output inventory changed during verification")
     if count:
         raise ReceiptMismatchSummary(count, dict(field_counts), examples)

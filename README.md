@@ -123,6 +123,20 @@ On the development branch, run `rea-aegis harden dist protected --remove-source-
 
 The preview reads the input files and applies the usual map and receipt size limits. Supply an unused output path under an existing directory. The command creates no copy or receipt, so it cannot verify the output, test write access or reserve the path. The report includes filenames and omits contents and hashes. After reviewing the list, rerun without `--dry-run` to process the current files and obtain the receipt hash.
 
+### Copying releases with many files
+
+On the development branch, `harden` and `verify` accept `--max-entries` just like `audit`. The default is 10,000. For example, a release with 10,000 scripts under `assets/` and one source map at the root has 10,002 entries. The input budget counts the directory and the map selected for removal.
+
+```bash
+rea-aegis harden dist protected --remove-source-maps --max-entries 10002 --dry-run
+rea-aegis harden dist protected --remove-source-maps --max-entries 10002
+rea-aegis verify protected --receipt-sha256 YOUR_RECORDED_SHA256 --max-entries 10001
+```
+
+After removing the map, verification counts 10,001 entries. The root and generated receipt are excluded. Each command uses its own limit. Raising it can increase memory use and processing time. The 4 MiB receipt size limit still applies.
+
+If the limit is exceeded, the command exits with code 2. Check `entry_limit.directory` and `entry_limit.minimum_entries` in the JSON on stderr. The count is a lower bound because enumeration stops at the first excess entry.
+
 ### Checking Windows directory junctions
 
 A [directory junction](https://learn.microsoft.com/en-us/windows/win32/fileio/hard-links-and-junctions) such as `dist/assets` can point to a shared directory outside the release. On the development branch, `rea-aegis audit dist` reports the junction as one `unexamined` entry, skips its contents and continues checking other files. Coverage is partial and the exit code is 2.

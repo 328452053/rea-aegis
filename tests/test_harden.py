@@ -143,6 +143,39 @@ class HardenTests(unittest.TestCase):
             with self.assertRaisesRegex(ArtifactError, "Entry limit"):
                 harden(self.source, self.root / "extra", omit=[".env"])
 
+    def test_larger_budget_applies_to_every_pass_and_preserves_the_receipt(self):
+        (self.source / "main.js.map").rename(self.source / "metadata.json")
+        baseline = self.harden()
+        copy = self.root / "another"
+
+        def tiny_limits(**kwargs):
+            return Limits(**({"files": 1} | kwargs))
+
+        with patch("rea_aegis.harden.Limits", side_effect=tiny_limits):
+            with self.assertRaisesRegex(ArtifactError, "Entry limit"):
+                harden(self.source, copy, remove_maps=True)
+            self.assertFalse(copy.exists())
+            result = harden(self.source, copy, remove_maps=True, max_entries=2)
+            self.assertEqual(result["receipt_sha256"], baseline["receipt_sha256"])
+            with self.assertRaisesRegex(ArtifactError, "Entry limit"):
+                verify(copy)
+            self.assertTrue(verify(copy, max_entries=2)["ok"])
+
+    def test_entry_budget_accepts_zero_and_rejects_invalid_values(self):
+        empty = self.root / "empty"
+        empty.mkdir()
+        harden(empty, self.output, remove_maps=True, max_entries=0)
+        self.assertEqual(verify(self.output, max_entries=0)["files"], 0)
+        for value in (True, -1, 3.5, "3"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ArtifactError, "max_entries"):
+                    harden(
+                        empty, self.root / "other", remove_maps=True, max_entries=value
+                    )
+                with self.assertRaisesRegex(ArtifactError, "max_entries"):
+                    verify(self.output, max_entries=value)
+                self.assertFalse((self.root / "other").exists())
+
     def test_reserved_receipt_directory_is_rejected_before_copying(self):
         (self.source / RECEIPT).mkdir()
         with patch("rea_aegis.harden.file_digest") as digest:
@@ -339,10 +372,10 @@ class HardenTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_hardening_does_not_return_a_digest_for_a_replaced_receipt(self):
-        def replace_and_verify(root):
+        def replace_and_verify(root, **kwargs):
             path = root / RECEIPT
             path.write_bytes(path.read_bytes() + b" ")
-            return verify(root)
+            return verify(root, **kwargs)
 
         with patch("rea_aegis.harden.verify", side_effect=replace_and_verify):
             with self.assertRaisesRegex(ArtifactError, "Receipt changed"):
