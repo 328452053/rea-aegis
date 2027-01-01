@@ -16,10 +16,13 @@ from typing import BinaryIO, Iterator
 
 
 ZIPAPP_SUFFIXES = (".pyz", ".pyzw")
+APPX_SUFFIXES = (".msix", ".appx", ".msixbundle", ".appxbundle")
+APPX_ZIP64_SIZE = 56 + 20  # Fixed end record and locator, before the classic end.
 ZIP_SUFFIXES = (
     ".zip",
     ".whl",
     *ZIPAPP_SUFFIXES,
+    *APPX_SUFFIXES,
     ".jar",
     ".apk",
     ".aab",
@@ -189,11 +192,37 @@ def directory_members(root: Path, limits: Limits) -> Iterator[Member]:
                 yield Member(relative, info.st_size, data)
 
 
+def _appx_directory(tail: bytes, at: int, directory_end: int) -> tuple[int, int, int]:
+    # MakeAppx fills the classic fields with sentinels even for small packages.
+    # Require a single disk and no ZIP64 extensible data or offset adjustment.
+    if at < APPX_ZIP64_SIZE or tail[at + 4 : at + 20] != b"\xff" * 16:
+        raise ArtifactError("Unsupported Windows package ZIP64 trailer")
+    locator = struct.unpack_from("<4sIQI", tail, at - 20)
+    if locator != (b"PK\x06\x07", 0, directory_end, 1):
+        raise ArtifactError("Invalid Windows package ZIP64 locator")
+    signature, length, _, _, disk, central_disk, on_disk, count, width, offset = (
+        struct.unpack_from("<4sQ2H2I4Q", tail, at - APPX_ZIP64_SIZE)
+    )
+    if (
+        signature != b"PK\x06\x06"
+        or length != 44
+        or disk
+        or central_disk
+        or on_disk != count
+        or offset + width != directory_end
+    ):
+        raise ArtifactError("Invalid Windows package ZIP64 end record")
+    return count, width, offset
+
+
 def _zip_preflight(
-    stream: BinaryIO, size: int, limits: Limits, *, is_zipapp: bool
+    stream: BinaryIO, size: int, limits: Limits, *, suffix: str
 ) -> tuple[int, int]:
-    stream.seek(max(0, size - 65557))
-    tail = stream.read(65557)
+    # Include the fixed Windows trailer even with a maximum-length ZIP comment.
+    tail_size = 65557 + (APPX_ZIP64_SIZE if suffix in APPX_SUFFIXES else 0)
+    tail_start = max(0, size - tail_size)
+    stream.seek(tail_start)
+    tail = stream.read(tail_size)
     at = tail.rfind(b"PK\x05\x06")
     if at < 0 or len(tail) - at < 22:
         raise ArtifactError("ZIP end record is missing")
@@ -202,19 +231,24 @@ def _zip_preflight(
     )
     if len(tail) - at != 22 + comment:
         raise ArtifactError("ZIP end record is ambiguous or has trailing bytes")
-    if disk or central_disk or on_disk != count:
+    end_record = tail_start + at
+    if suffix in APPX_SUFFIXES and (
+        disk == 0xFFFF or (at >= 20 and tail[at - 20 : at - 16] == b"PK\x06\x07")
+    ):
+        end_record -= APPX_ZIP64_SIZE
+        count, width, offset = _appx_directory(tail, at, end_record)
+    elif disk or central_disk or on_disk != count:
         raise ArtifactError("Multi-disk ZIP is unsupported")
-    if count == 0xFFFF or width == 0xFFFFFFFF or offset == 0xFFFFFFFF:
-        raise ArtifactError("ZIP64 is unsupported in this release")
+    elif count == 0xFFFF or width == 0xFFFFFFFF or offset == 0xFFFFFFFF:
+        raise ArtifactError("Unsupported ZIP64 layout")
     _check_archive_limits(
         "Declared ZIP directory", limits, files=count, header_bytes=width
     )
-    end_record = max(0, size - 65557) + at
     # When copying a zipapp, Python can replace or remove the interpreter line
     # without updating the stored directory and local file offsets.
     start = end_record - width
     shift = start - offset
-    if start < 0 or (shift and (not is_zipapp or not count)):
+    if start < 0 or (shift and (suffix not in ZIPAPP_SUFFIXES or not count)):
         raise ArtifactError(
             "ZIP directory extent is inconsistent; prefixed/ZIP64 layouts are unsupported"
         )
@@ -267,9 +301,8 @@ def zip_members(path: Path, limits: Limits) -> Iterator[Member]:
     with regular_file(path) as stream:
         size = os.fstat(stream.fileno()).st_size
         _check_archive_limits("ZIP archive", limits, archive_bytes=size)
-        count, shift = _zip_preflight(
-            stream, size, limits, is_zipapp=path.suffix.lower() in ZIPAPP_SUFFIXES
-        )
+        suffix = path.suffix.lower()
+        count, shift = _zip_preflight(stream, size, limits, suffix=suffix)
         stream.seek(0)
         remaining = limits.total_bytes
         with zipfile.ZipFile(stream) as archive:
@@ -282,6 +315,12 @@ def zip_members(path: Path, limits: Limits) -> Iterator[Member]:
                 # ZipInfo so entries with the same display name stay distinct.
                 name = item.filename.replace("\\", "/")
                 label = f"zip[{index}]/{name}"
+                if suffix in APPX_SUFFIXES and (
+                    item.volume or item.header_offset + 30 > archive.start_dir
+                ):
+                    raise ArtifactError(
+                        f"Invalid Windows package member location: {label!r}"
+                    )
                 mode = item.external_attr >> 16
                 if stat.S_ISLNK(mode):
                     yield Member(label, item.file_size, b"", "symlink")

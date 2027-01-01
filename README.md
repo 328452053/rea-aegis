@@ -229,6 +229,14 @@ Source filenames, debug sidecars and nested archives follow the same rule. These
 
 On the development branch, `rea-aegis audit app.asar` includes the sizes of [unpacked files](https://www.electronjs.org/docs/latest/tutorial/asar-archives#adding-unpacked-files-to-asar-archives) in the declared byte total. For example, 16 packed bytes and a 1,024-byte external file give `examined_bytes=16/1040` when all packed bytes were read. The external size comes from the header. The audit never opens the sidecar, reports partial coverage and exits with code 2. Audit `app.asar.unpacked` separately to check the files you ship.
 
+### Auditing Windows app packages
+
+On the development branch, run `rea-aegis audit Demo.msix --format json` or pass the corresponding `.appx` file. For example, an `embedded-source` finding at `zip[2]/Assets/app.js.map` means the third package entry contains original source text. The default high threshold gives exit code 1 on a complete scan with that finding.
+
+[MakeAppx](https://learn.microsoft.com/en-us/windows/msix/package/create-app-package-with-makeappx-tool) can write ZIP64 records even for small packages. The reader accepts classic ZIP and the fixed single-disk ZIP64 layout tested with Windows SDK 10.0.26100.0 for these packages and their bundles. The existing ZIP limits apply, including the default 32 MiB archive limit. Other file types gain no ZIP64 support.
+
+For a [bundle](https://learn.microsoft.com/en-us/windows/msix/package/app-package-formats) (`.msixbundle` or `.appxbundle`), the audit checks the outer entries. Each included package triggers `nested-archive`, partial coverage and exit code 2. Audit the individual packages separately, including any referenced by a flat bundle. The reader does not follow manifest references, install apps or validate package signatures.
+
 ### Auditing Android libraries
 
 On the development branch, run `rea-aegis audit widget.aar --format json` on the library itself. [Android archives](https://developer.android.com/studio/projects/android-library#aar-contents) use ZIP and can contain both assets and JARs. For example, the audit can report `embedded-source` in `assets/main.js.map` and `nested-archive` for `classes.jar` in the same run.

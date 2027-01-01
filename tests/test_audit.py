@@ -541,7 +541,20 @@ class AuditTests(unittest.TestCase):
         self.assertEqual([r["path"] for r in rows], [".env"])
 
     def test_zip_based_release_packages_use_the_bounded_zip_reader(self):
-        suffixes = (".whl", ".jar", ".apk", ".aab", ".AAR", ".vsix", ".nupkg", ".XPI")
+        suffixes = (
+            ".whl",
+            ".jar",
+            ".apk",
+            ".aab",
+            ".AAR",
+            ".vsix",
+            ".nupkg",
+            ".XPI",
+            ".MSIX",
+            ".appx",
+            ".msixbundle",
+            ".APPXBUNDLE",
+        )
         for suffix in suffixes:
             with self.subTest(suffix=suffix):
                 package = self.root / ("release" + suffix)
@@ -803,6 +816,57 @@ class AuditTests(unittest.TestCase):
             expand.assert_not_called()
         self.assertEqual(report["members"], 0)
         self.assertEqual(report["exceeded_limits"], {"files": 2})
+
+    def test_appx_checks_zip64_limits_and_framing_before_expansion(self):
+        path = self.root / "demo.appx"
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("a", b"a")
+            z.writestr("b", b"b")
+        body = path.read_bytes()[:-22]
+        offset = body.index(b"PK\x01\x02")
+        width = len(body) - offset
+
+        def package(*, count=2, start=offset, position=len(body), disks=1, comment=b""):
+            end = struct.pack(
+                "<4sQ2H2I4Q",
+                b"PK\x06\x06",
+                44,
+                45,
+                45,
+                0,
+                0,
+                count,
+                count,
+                width,
+                start,
+            )
+            locator = struct.pack("<4sIQI", b"PK\x06\x07", 0, position, disks)
+            classic = b"PK\x05\x06" + b"\xff" * 16 + struct.pack("<H", len(comment))
+            return body + end + locator + classic + comment
+
+        path.write_bytes(package(comment=b"x" * 65535))
+        self.assertEqual(audit(path, Limits(files=2, header_bytes=width))["members"], 2)
+        with patch("rea_aegis.artifacts.zipfile.ZipFile") as expand:
+            limited = audit(path, Limits(files=1, header_bytes=width - 1))
+            self.assertEqual(
+                limited["exceeded_limits"], {"files": 2, "header_bytes": width}
+            )
+            for name, payload in (
+                ("ordinary.zip", package()),
+                ("short.msix", package()[-22:]),
+                ("locator.appx", package(position=0)),
+                ("split.appx", package(disks=2)),
+                ("extent.appx", package(start=0)),
+                ("count.appx", package(count=1)),
+            ):
+                with self.subTest(name=name):
+                    target = self.root / name
+                    target.write_bytes(payload)
+                    report = audit(target)
+                    self.assertEqual(report["members"], 0)
+                    self.assertTrue(report["errors"])
+                    self.assertEqual(exit_status(report, "high"), 2)
+            expand.assert_not_called()
 
     def test_zip_carrier_limit_stops_before_directory_checks(self):
         path = self.root / "many.zip"

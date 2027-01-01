@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Audit files inside Windows `.msix` and `.appx` packages, including the fixed single-disk ZIP64 layout produced by MakeAppx. Inspect the outer directory of `.msixbundle` and `.appxbundle` files and report nested packages as partial coverage.
 - Add `verify --summarize-mismatches` to count changed files and failures per field in one pass, with up to ten sorted examples. By default, verification still stops at the first changed file.
 - Detect environment files and debug sidecars in ZIPs with Windows-style paths on every platform. Reports use forward slashes and retain each entry's ordinal.
 - Diagnose coroutine, generator and async generator handlers before `gateway-serve` opens its listener. The CLI identifies the selected handler in a JSON error and exits with code 2.
