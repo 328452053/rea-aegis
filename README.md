@@ -253,6 +253,14 @@ On the development branch, run `rea-aegis audit Demo.msix --format json` or pass
 
 For a [bundle](https://learn.microsoft.com/en-us/windows/msix/package/app-package-formats) (`.msixbundle` or `.appxbundle`), the audit checks the outer entries. Each included package triggers `nested-archive`, partial coverage and exit code 2. Audit the individual packages separately, including any referenced by a flat bundle. The reader does not follow manifest references, install apps or validate package signatures.
 
+### Auditing Java web and enterprise archives
+
+On the development branch, run `rea-aegis audit portal.war --format json` to check the files in a [Java web archive](https://docs.oracle.com/javaee/7/tutorial/packaging003.htm). For example, a compressed `assets/main.js.map` can contain the original sources. A complete scan with that `embedded-source` finding exits with code 1 at the default threshold.
+
+For an [enterprise archive](https://docs.oracle.com/javaee/7/tutorial/packaging001.htm), run `rea-aegis audit suite.ear` and check for `nested-archive`. A WAR inside the EAR or a JAR in a WAR's `WEB-INF/lib` makes coverage partial (exit 2). Audit each packaged module separately. The same applies to a WAR or EAR inside a release directory.
+
+Standalone WAR and EAR files use the existing classic ZIP limits, including the default 32 MiB archive limit. The audit reads entries without extracting them, deploying the application or checking its server configuration.
+
 ### Auditing Android libraries
 
 On the development branch, run `rea-aegis audit widget.aar --format json` on the library itself. [Android archives](https://developer.android.com/studio/projects/android-library#aar-contents) use ZIP and can contain both assets and JARs. For example, the audit can report `embedded-source` in `assets/main.js.map` and `nested-archive` for `classes.jar` in the same run.

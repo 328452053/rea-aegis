@@ -130,6 +130,10 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 
 审计 [Windows 捆绑包](https://learn.microsoft.com/en-us/windows/msix/package/app-package-formats)（`.msixbundle`、`.appxbundle`）时只读取外层条目。包内的应用包会触发 `nested-archive` 和部分覆盖，退出码为 2。请分别审计各应用包，包括清单引用的外部包。工具不会跟随清单引用、安装应用或验证包签名。
 
+在开发分支中，运行 `rea-aegis audit portal.war --format json` 可逐项检查 [Java Web 应用归档](https://docs.oracle.com/javaee/7/tutorial/packaging003.htm)。例如，压缩后的 `assets/main.js.map` 仍可能包含原始源码。完整扫描发现 `embedded-source` 时，默认阈值下退出码为 1。
+
+运行 `rea-aegis audit suite.ear` 可检查[企业应用归档](https://docs.oracle.com/javaee/7/tutorial/packaging001.htm)的外层条目。EAR 中的 WAR、WAR 的 `WEB-INF/lib` 下的 JAR，以及发布目录中的 WAR 或 EAR 都会触发 `nested-archive`，覆盖不完整，退出码为 2。请单独审计各个模块。独立的 WAR 和 EAR 沿用经典 ZIP 的读取限制，默认归档大小上限为 32 MiB。审计不会解压到磁盘、部署应用或检查服务器配置。
+
 在开发分支中，运行 `rea-aegis audit widget.aar --format json` 可以按 ZIP 的读取限制检查 [Android 库归档](https://developer.android.com/studio/projects/android-library#aar-contents)。例如，一次扫描可以同时发现 `assets/main.js.map` 中的嵌入源码和未展开的 `classes.jar`。嵌套归档会导致部分覆盖，退出码为 2。请单独审计对应的 JAR。若在发布目录中发现 AAR，也需单独审计该文件。审计不会验证 Android 清单或解析字节码。
 
 若同时发布源码包，可运行 `rea-aegis audit widget-sources.jar --fail-on low` 核对其中的 Java 和 Kotlin 源码。所有输入中的 `.java` 和 `.kt` 文件都会按文件名触发低等级的 `source-attachment`，请结合发布计划判断是否需要保留。

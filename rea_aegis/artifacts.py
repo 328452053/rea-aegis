@@ -24,6 +24,8 @@ ZIP_SUFFIXES = (
     *ZIPAPP_SUFFIXES,
     *APPX_SUFFIXES,
     ".jar",
+    ".war",
+    ".ear",
     ".apk",
     ".aab",
     ".aar",

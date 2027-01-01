@@ -559,6 +559,8 @@ class AuditTests(unittest.TestCase):
         suffixes = (
             ".whl",
             ".jar",
+            ".WAR",
+            ".ear",
             ".apk",
             ".aab",
             ".AAR",
@@ -594,6 +596,25 @@ class AuditTests(unittest.TestCase):
             [(row["rule"], row["path"]) for row in report["findings"]],
             [("nested-archive", "release" + suffix) for suffix in suffixes],
         )
+
+    def test_java_deployment_archives_keep_zip_limits_and_reject_invalid_data(self):
+        for name in ("portal.war", "suite.EAR"):
+            with self.subTest(name=name):
+                package = self.root / name
+                with zipfile.ZipFile(package, "w") as archive:
+                    archive.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n")
+                    archive.writestr("lib/dependency.jar", b"opaque")
+                size = package.stat().st_size
+                limited = audit(package, Limits(archive_bytes=size - 1))
+                self.assertEqual(exit_status(limited, "high"), 2)
+                self.assertEqual(limited["members"], 0)
+                self.assertEqual(limited["exceeded_limits"], {"archive_bytes": size})
+
+                package.write_bytes(b"not a ZIP")
+                broken = audit(package)
+                self.assertEqual(exit_status(broken, "high"), 2)
+                self.assertEqual(broken["members"], 0)
+                self.assertTrue(broken["errors"])
 
     def test_android_sources_jar_flags_java_and_kotlin_files_by_name(self):
         path = self.root / "widget-sources.jar"

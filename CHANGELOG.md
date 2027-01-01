@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Audit Java `.war` and `.ear` deployments with the bounded ZIP reader. Report nested modules as partial coverage so a compressed web application cannot silently pass as a single scanned file.
 - Show how many nonempty `sourcesContent` entries were observed per member and where the first one appears. Text, JSON and SARIF keep a single `embedded-source` finding across inline maps and indexed sections.
 - Preview `harden` omissions with `--dry-run`. Review each relative path, byte count and reason before creating the copy. The preview writes no files and reports no digests.
 - Stop following Windows directory junctions during release scans. `audit` reports partial coverage, and `harden` and `verify` refuse junctions in the selected tree or at its root.
