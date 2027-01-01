@@ -298,9 +298,12 @@ def inspect(
                 "unexamined",
                 f"External ASAR file was not read (declared size {member.size} B).",
             )
+        elif member.kind == "unreadable":
+            row = add("unexamined", "ZIP member could not be opened.")
+            row.update(examined_bytes=0, declared_bytes=member.size)
         else:
             add("unexamined", f"{member.kind} member was not followed or read.")
-        if member.kind in ("external", "encrypted"):
+        if member.kind in ("external", "encrypted", "unreadable"):
             for rule in filename_rules(path):
                 add(rule, f"{FILENAME_DESCRIPTIONS[rule]} Contents were not read.")
         return findings
@@ -462,6 +465,8 @@ def audit(path: Path, limits: Limits = Limits()) -> dict:
         for member in members(path, limits):
             count += 1
             size += member.size
+            if member.open_error is not None:
+                errors.append(member.open_error)
             before = examined
             examined += len(member.data)
             findings.extend(inspect(member, limits=limits, examined_before=before))

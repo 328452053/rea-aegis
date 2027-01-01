@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Continue auditing later ZIP entries when Python cannot open a member due to an unsupported compression method or a missing codec. Report the skipped entry and compression method, check its filename and keep partial coverage with exit code 2.
 - Check source map sizes before hashing input files in `harden` and its dry run. Report the number over budget, the largest candidate and up to ten paths with byte counts.
 - Inspect inline Base64 source maps with omitted padding or percent-encoded ASCII whitespace. Report embedded sources at the original directive and keep malformed payloads marked as unexamined.
 - Locate JSON syntax errors in fully read standalone `.map` files. Audit reports, hardening errors and dry runs give the line and character column without including source text.

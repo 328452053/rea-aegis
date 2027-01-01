@@ -207,9 +207,11 @@ On the development branch, `rea-aegis audit release.zip` treats backslashes in Z
 
 ### Locating an unreadable ZIP member
 
-On the development branch, if a ZIP member fails to decompress or its CRC check fails, the audit stops with partial coverage and exit code 2. Look for a label such as `zip[1]/bundle.js.map` in the text error, JSON `errors` or SARIF invocation notifications. The zero-based index identifies the second entry even if two entries share a name. Findings and byte counts cover only entries processed before the failure.
+On the development branch, if Python cannot open a ZIP member because its compression method is unsupported or a codec is missing, the audit marks it `unexamined` and continues with the next entry. The member counts toward the inventory and declared bytes. Its name can still trigger findings, and its unread contents consume no content budget. Coverage stays partial and the exit code is 2.
 
-For [Zstandard-compressed ZIP members](https://docs.python.org/3.14/library/zipfile.html#zipfile.ZIP_ZSTANDARD), use Python 3.14 or later with the optional [`compression.zstd` module](https://docs.python.org/3.14/library/compression.zstd.html). An unsupported compression method can also stop a scan of a valid archive.
+For example, Python 3.12 can report `compression method 93` for `zip[0]/config/.env.production` and still detect embedded source in a Deflate-compressed `zip[1]/bundle.js.map`. To inspect the [Zstandard-compressed member](https://docs.python.org/3.14/library/zipfile.html#zipfile.ZIP_ZSTANDARD), use Python 3.14 or later with the optional [`compression.zstd` module](https://docs.python.org/3.14/library/compression.zstd.html).
+
+Look for the zero-based member index in the text error, JSON `errors` or SARIF invocation notifications to distinguish duplicate names. A decompression or CRC failure during a read still stops the audit with exit code 2. In that case, findings and byte counts cover only entries processed before the failure.
 
 ### Use the audit as a CI gate
 

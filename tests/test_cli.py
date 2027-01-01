@@ -1002,6 +1002,69 @@ class CliTests(unittest.TestCase):
         self.assertNotIn("region", location)
         self.assertNotIn("BEGIN PRIVATE KEY", result.stdout)
 
+    def test_unsupported_zip_method_keeps_later_findings_in_all_reports(self):
+        path = self.root / "mixed.zip"
+        config = b"-----BEGIN PRIVATE KEY-----"
+        mapping = (
+            b'{"version":3,"mappings":"","sourcesContent":["onlySyntheticSource"]}'
+        )
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("config/.env", config)
+            archive.writestr("app.js.map", mapping, zipfile.ZIP_DEFLATED)
+        # A synthetic unknown method in both headers works on every Python version.
+        data = bytearray(path.read_bytes())
+        struct.pack_into("<H", data, 8, 65534)
+        struct.pack_into("<H", data, data.index(b"PK\x01\x02") + 10, 65534)
+        path.write_bytes(data)
+
+        for fmt in ("text", "json", "sarif"):
+            with self.subTest(fmt=fmt):
+                result = self.cli(
+                    "audit", path, "--format", fmt, "--max-total-bytes", len(mapping)
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stderr, "")
+                self.assertNotIn("onlySyntheticSource", result.stdout)
+                self.assertIn("compression method 65534", result.stdout)
+                self.assertIn("zip[0]/config/.env", result.stdout)
+                if fmt == "text":
+                    self.assertIn("coverage=partial", result.stdout)
+                    self.assertIn("environment-file", result.stdout)
+                    self.assertIn("embedded-source", result.stdout)
+                    self.assertIn("zip[1]/app.js.map", result.stdout)
+                elif fmt == "json":
+                    report = json.loads(result.stdout)
+                    self.assertEqual(report["members"], 2)
+                    self.assertEqual(
+                        report["declared_bytes"], len(config) + len(mapping)
+                    )
+                    self.assertEqual(report["examined_bytes"], len(mapping))
+                    self.assertIn("zip[0]/config/.env", report["errors"][0])
+                    self.assertEqual(
+                        [(row["path"], row["rule"]) for row in report["findings"]],
+                        [
+                            ("zip[0]/config/.env", "unexamined"),
+                            ("zip[0]/config/.env", "environment-file"),
+                            ("zip[1]/app.js.map", "source-map"),
+                            ("zip[1]/app.js.map", "embedded-source"),
+                        ],
+                    )
+                else:
+                    run = json.loads(result.stdout)["runs"][0]
+                    invocation = run["invocations"][0]
+                    self.assertFalse(invocation["executionSuccessful"])
+                    self.assertEqual(invocation["exitCode"], 2)
+                    (error,) = invocation["toolExecutionNotifications"]
+                    self.assertIn("zip[0]/config/.env", error["message"]["text"])
+                    rows = {row["ruleId"]: row for row in run["results"]}
+                    self.assertTrue(
+                        rows["embedded-source"]["properties"]["meetsThreshold"]
+                    )
+                    unread = rows["unexamined"]["properties"]
+                    self.assertEqual(unread["examinedBytes"], 0)
+                    self.assertEqual(unread["declaredBytes"], len(config))
+                    self.assertNotIn("limitedBy", unread)
+
     @unittest.skipUnless(hasattr(zipfile, "ZIP_ZSTANDARD"), "ZIP Zstandard support")
     def test_damaged_zstandard_member_keeps_earlier_findings_in_all_reports(self):
         try:

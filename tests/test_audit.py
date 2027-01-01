@@ -1061,10 +1061,32 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(report["coverage"], "partial")
         self.assertTrue(any(r["rule"] == "nested-archive" for r in report["findings"]))
 
+    def test_missing_zip_codec_preserves_budget_across_unread_members(self):
+        path = self.root / "mixed.zip"
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("first", b"abc")
+            z.writestr("one", b"unread", zipfile.ZIP_DEFLATED)
+            z.writestr("two", b"unread", zipfile.ZIP_DEFLATED)
+            z.writestr("last", b"def")
+        with patch.object(zipfile, "zlib", None):
+            report = audit(path, Limits(total_bytes=5))
+        self.assertEqual(report["coverage"], "partial")
+        self.assertEqual(report["members"], 4)
+        self.assertEqual(report["declared_bytes"], 18)
+        self.assertEqual(report["examined_bytes"], 5)
+        first, second = report["errors"]
+        self.assertIn("zip[1]/one", first)
+        self.assertIn("zip[2]/two", second)
+        last = report["findings"][-1]
+        self.assertEqual(last["path"], "zip[3]/last")
+        self.assertEqual(last["examined_bytes"], 2)
+        self.assertEqual(last["limited_by"], ["total_bytes"])
+
     def test_zip_crc_failure_is_a_structured_incomplete_result(self):
         path = self.root / "broken.zip"
         with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as z:
             z.writestr("payload", "original")
+            z.writestr(".env", "later")
         data = bytearray(path.read_bytes())
         payload = data.index(b"original")
         data[payload] = ord("X")
@@ -1072,6 +1094,8 @@ class AuditTests(unittest.TestCase):
         report = audit(path)
         self.assertIn("zip[0]/payload", report["errors"][0])
         self.assertEqual(report["coverage"], "partial")
+        self.assertEqual(report["members"], 0)
+        self.assertEqual(report["findings"], [])
 
     def test_zip_symlink_is_not_read(self):
         path = self.root / "link.zip"

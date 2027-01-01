@@ -108,9 +108,11 @@ rea-aegis audit ../demo-protected --format json   # 默认阈值下退出码 0
 
 开发分支在所有平台上都把 ZIP 成员名中的反斜杠视为目录分隔符。例如，[旧版 .NET Framework 生成的 ZIP](https://learn.microsoft.com/en-us/dotnet/framework/migration-guide/mitigation-ziparchiveentry-fullname-path-separator) 中的 `config\.env.production` 在 Linux 上也会触发 `environment-file`。如果下一项是 `config/.env.production`，报告会用 `zip[0]/config/.env.production` 和 `zip[1]/config/.env.production` 区分两项，审计仍会分别读取原始成员。即使打包者本想将反斜杠作为普通字符，ZIP 审计也沿用这一约定。直接扫描文件系统时的路径处理保持不变。
 
-在开发分支中，如果 ZIP 成员解压或 CRC 校验失败，审计会停止，报告部分覆盖并返回 2。文本错误、JSON 的 `errors` 和 SARIF 的调用通知会标出出错的成员。例如，`zip[1]/bundle.js.map` 代表第 2 项，序号从 0 开始，可区分同名条目。报告只保留出错前已处理条目的发现和字节统计。
+在开发分支中，如果 Python 因不支持某种压缩方法或缺少解压模块而无法打开 ZIP 成员，审计会将该项标为 `unexamined`，继续检查后续成员。该项仍计入成员总数和声明字节数，文件名也参与检查，未读内容不占用读取预算。覆盖状态仍为部分覆盖，退出码为 2。
 
-检查使用 [Zstandard 压缩的 ZIP 成员](https://docs.python.org/3.14/library/zipfile.html#zipfile.ZIP_ZSTANDARD)时，请使用包含可选模块 [`compression.zstd`](https://docs.python.org/3.14/library/compression.zstd.html) 的 Python 3.14 或更高版本。运行环境不支持对应的压缩方法时，完好的归档也可能只能部分扫描。
+例如，Python 3.12 可以在报告 `zip[0]/config/.env.production` 的压缩方法为 93 后，继续发现采用 Deflate 压缩的 `zip[1]/bundle.js.map` 中的嵌入源码。要检查前一项的 [Zstandard 压缩内容](https://docs.python.org/3.14/library/zipfile.html#zipfile.ZIP_ZSTANDARD)，请使用包含可选模块 [`compression.zstd`](https://docs.python.org/3.14/library/compression.zstd.html) 的 Python 3.14 或更高版本。
+
+文本错误、JSON 的 `errors` 和 SARIF 的调用通知会标出出错成员的序号，从 0 开始，可区分同名条目。读取过程中如果解压或 CRC 校验失败，审计仍会停止并返回 2，只保留出错前已处理条目的发现和字节统计。
 
 可参考 [CI 审计示例](../README.md#use-the-audit-as-a-ci-gate)，在保留 JSON 报告的同时把退出码传给 CI。
 
