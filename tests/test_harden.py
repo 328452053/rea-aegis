@@ -46,6 +46,46 @@ class HardenTests(unittest.TestCase):
         self.assertFalse((self.output / "main.js.map").exists())
         self.assertTrue(verify(self.output, result["receipt_sha256"])["receipt_pinned"])
 
+    def test_dry_run_without_matches_never_creates_or_verifies_a_copy(self):
+        (self.source / "main.js.map").rename(self.source / "index.json")
+        with (
+            patch.object(Path, "mkdir") as mkdir,
+            patch("rea_aegis.harden.verify") as check,
+        ):
+            plan = harden(self.source, self.output, remove_maps=True, dry_run=True)
+            mkdir.assert_not_called()
+            check.assert_not_called()
+        self.assertEqual(plan["kept_files"], 2)
+        self.assertEqual(plan["removed"], [])
+        self.assertEqual(plan["removed_bytes"], 0)
+        with patch("rea_aegis.harden.RECEIPT_LIMIT", 10):
+            with self.assertRaisesRegex(ArtifactError, "Receipt exceeds"):
+                harden(self.source, self.output, remove_maps=True, dry_run=True)
+
+    def test_dry_run_rejects_unusable_output_paths(self):
+        self.output.mkdir()
+        sentinel = self.output / "existing"
+        sentinel.write_bytes(b"untouched")
+        for path, error in (
+            (self.output, FileExistsError),
+            (sentinel, FileExistsError),
+            (self.source / "nested", ArtifactError),
+            (self.root / "missing" / "copy", OSError),
+        ):
+            with self.subTest(path=path), self.assertRaises(error):
+                harden(self.source, path, remove_maps=True, dry_run=True)
+        self.assertEqual(sentinel.read_bytes(), b"untouched")
+        self.assertFalse((self.root / "missing").exists())
+
+    @unittest.skipIf(os.name == "nt", "Requires POSIX symlink creation")
+    def test_dry_run_treats_dangling_output_link_as_occupied(self):
+        target = self.root / "missing"
+        self.output.symlink_to(target, target_is_directory=True)
+        with self.assertRaises(FileExistsError):
+            harden(self.source, self.output, remove_maps=True, dry_run=True)
+        self.assertTrue(self.output.is_symlink())
+        self.assertFalse(target.exists())
+
     def test_explicit_omit_is_exact_not_glob(self):
         (self.source / ".env").write_text("HOST=localhost")
         result = harden(self.source, self.output, omit=[".env"])

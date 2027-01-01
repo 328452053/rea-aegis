@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Preview `harden` omissions with `--dry-run`. Review each relative path, byte count and reason before creating the copy. The preview writes no files and reports no digests.
 - Stop following Windows directory junctions during release scans. `audit` reports partial coverage, and `harden` and `verify` refuse junctions in the selected tree or at its root.
 - Audit files inside Windows `.msix` and `.appx` packages, including the fixed single-disk ZIP64 layout produced by MakeAppx. Inspect the outer directory of `.msixbundle` and `.appxbundle` files and report nested packages as partial coverage.
 - Add `verify --summarize-mismatches` to count changed files and failures per field in one pass, with up to ten sorted examples. By default, verification still stops at the first changed file.

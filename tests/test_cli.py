@@ -103,6 +103,73 @@ class CliTests(unittest.TestCase):
         self.assertFalse(output.exists())
         self.assertEqual(path.read_bytes(), data)
 
+    def test_harden_dry_run_matches_actual_omissions_without_creating_output(self):
+        source, output = self.root / "dist", self.root / "protected"
+        (source / "assets").mkdir(parents=True)
+        files = {
+            "main.js": b"run()",
+            "main.js.map": (ROOT / "examples/demo/main.js.map").read_bytes(),
+            "assets/lookup.map": b"application data",
+            ".env": b"MODE=demo",
+        }
+        for name, data in files.items():
+            (source / name).write_bytes(data)
+        args = (
+            "harden",
+            source,
+            output,
+            "--remove-source-maps",
+            "--omit",
+            "assets/lookup.map",
+            "--omit",
+            ".env",
+            "--omit",
+            ".env",
+        )
+        preview = self.cli(*args, "--dry-run")
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertEqual(preview.stderr, "")
+        self.assertFalse(output.exists())
+        for name, data in files.items():
+            self.assertEqual((source / name).read_bytes(), data)
+
+        actual = self.cli(*args)
+        self.assertEqual(actual.returncode, 0, actual.stderr)
+        self.assertNotIn("dry_run", json.loads(actual.stdout))
+        receipt = json.loads((output / ".rea-aegis.json").read_bytes())
+        self.assertEqual(
+            json.loads(preview.stdout),
+            {
+                "dry_run": True,
+                "output": str(output),
+                "kept_files": 1,
+                "removed_files": 3,
+                "removed_bytes": sum(
+                    len(data) for name, data in files.items() if name != "main.js"
+                ),
+                "removed": [
+                    {key: row[key] for key in ("path", "bytes", "reason")}
+                    for row in receipt["removed"]
+                ],
+            },
+        )
+
+    def test_harden_dry_run_reports_policy_errors_without_a_partial_plan(self):
+        source, output = self.root / "dist", self.root / "protected"
+        source.mkdir()
+        (source / ".env").touch()
+        (source / "bad.map").write_bytes(b"lookup")
+        args = ("harden", source, output, "--omit", ".env", "--remove-source-maps")
+        for options in (("--omit", "missing"), ("--max-map-bytes", "2"), ()):
+            with self.subTest(options=options):
+                preview = self.cli(*args, *options, "--dry-run")
+                actual = self.cli(*args, *options)
+                self.assertEqual(preview.returncode, 2)
+                self.assertEqual(preview.stdout, "")
+                self.assertEqual(preview.stderr, actual.stderr)
+                self.assertFalse(json.loads(preview.stderr)["ok"])
+                self.assertFalse(output.exists())
+
     def test_real_cli_audit_harden_verify_and_tamper(self):
         source = ROOT / "examples/demo"
         report = self.cli("audit", source, "--format", "json")

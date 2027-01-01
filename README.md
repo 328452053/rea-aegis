@@ -117,6 +117,12 @@ Automatic removal requires a recognizable v3 source map. A malformed or oversize
 
 The input is unchanged. Kept files retain their exact bytes, empty directories are preserved, and POSIX executable bits are checked. `audit` and `harden` operate on file bytes. `run-native` explicitly executes an authenticated ELF payload; `gateway-serve` runs your selected server-side handler. Symlinks and special files are refused during hardening and verification.
 
+### Previewing a hardened copy
+
+On the development branch, run `rea-aegis harden dist protected --remove-source-maps --omit .env --dry-run` to see what would be left out. The JSON report sets `dry_run` to `true` and gives `kept_files`, `removed_files` and `removed_bytes`. The `removed` list shows each relative `path`, its `bytes` and the `reason` in path order. For example, `.env` gets `explicit-omit` and a recognized `main.js.map` gets `source-map`. An explicit omission takes priority and counts only once.
+
+The preview reads the input files and applies the usual map and receipt size limits. Supply an unused output path under an existing directory. The command creates no copy or receipt, so it cannot verify the output, test write access or reserve the path. The report includes filenames and omits contents and hashes. After reviewing the list, rerun without `--dry-run` to process the current files and obtain the receipt hash.
+
 ### Checking Windows directory junctions
 
 A [directory junction](https://learn.microsoft.com/en-us/windows/win32/fileio/hard-links-and-junctions) such as `dist/assets` can point to a shared directory outside the release. On the development branch, `rea-aegis audit dist` reports the junction as one `unexamined` entry, skips its contents and continues checking other files. Coverage is partial and the exit code is 2.

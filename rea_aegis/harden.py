@@ -185,6 +185,32 @@ def _check_source_map(path: Path, name: str, facts: dict, limit: int) -> None:
         raise ArtifactError(f"Cannot classify map for automatic removal: {name}")
 
 
+def _preview(output: Path, receipt: dict) -> dict:
+    # A dangling symlink also occupies the destination. Only the real run
+    # can check write access and claim the name with an exclusive mkdir.
+    try:
+        output.lstat()
+    except FileNotFoundError:
+        if not stat.S_ISDIR(output.parent.stat().st_mode):
+            raise NotADirectoryError(
+                f"Output parent is not a directory: {output.parent}"
+            )
+    else:
+        raise FileExistsError(f"Output already exists: {output}")
+
+    removed = receipt["removed"]
+    return {
+        "dry_run": True,
+        "output": str(output),
+        "kept_files": len(receipt["files"]),
+        "removed_files": len(removed),
+        "removed_bytes": sum(row["bytes"] for row in removed),
+        "removed": [
+            {key: row[key] for key in ("path", "bytes", "reason")} for row in removed
+        ],
+    }
+
+
 def harden(
     source: Path,
     output: Path,
@@ -192,6 +218,7 @@ def harden(
     remove_maps: bool = False,
     omit: list[str] | None = None,
     max_map_bytes: int | None = None,
+    dry_run: bool = False,
 ) -> dict:
     if max_map_bytes is None:
         max_map_bytes = Limits().file_bytes
@@ -255,6 +282,8 @@ def harden(
     encoded = canonical(receipt)
     if len(encoded) > RECEIPT_LIMIT:
         raise ArtifactError("Receipt exceeds 4 MiB")
+    if dry_run:
+        return _preview(output, receipt)
     # Exclusive directory creation; never overwrite an existing output.
     output.mkdir(mode=0o700)
     output_info = output.stat()
