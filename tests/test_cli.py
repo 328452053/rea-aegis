@@ -428,6 +428,32 @@ class CliTests(unittest.TestCase):
                 self.assertEqual(findings["embedded-source"]["byte_offset"], 2)
                 self.assertNotIn("internalMarker", result.stdout)
 
+    def test_audit_finds_sources_in_unpadded_inline_maps(self):
+        path = self.root / "bundle.js"
+        prefix = b"run();\n//# sourceMappingURL=data:application/json;base64,"
+        data = (ROOT / "examples/demo/main.js.map").read_bytes()
+        for padding in (1, 2):
+            with self.subTest(padding=padding):
+                # Adjust only trailing JSON whitespace to exercise both endings.
+                body = data + b" " * (-(len(data) + padding) % 3)
+                encoded = base64.b64encode(body)
+                payload = encoded.rstrip(b"=")
+                self.assertEqual(len(encoded) - len(payload), padding)
+                path.write_bytes(prefix + payload)
+                result = self.cli("audit", path, "--format", "json")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertNotIn("calculateTotal", result.stdout)
+                self.assertNotIn(payload.decode(), result.stdout)
+                report = json.loads(result.stdout)
+                self.assertEqual(report["coverage"], "complete")
+                rows = {row["rule"]: row for row in report["findings"]}
+                self.assertEqual(
+                    set(rows), {"source-map-reference", "source-map", "embedded-source"}
+                )
+                row = rows["embedded-source"]
+                self.assertEqual(row["byte_offset"], prefix.index(b"#"))
+                self.assertEqual(row["source_pointer"], "/sourcesContent/0")
+
     def test_webpack_eval_maps_distinguish_embedded_sources_from_nosources(self):
         path = self.root / "bundle.js"
         for embedded in (True, False):
