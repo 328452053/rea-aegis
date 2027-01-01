@@ -37,6 +37,8 @@ rea-aegis verify ./protected --receipt-sha256 从可信外部位置记录的摘�
 
 清单一致后才会检查文件内容。`path` 标明首个不匹配文件的相对路径，`mismatched_fields` 列出不一致的字段。等长改写会改变 `sha256`，将 LF 转为 CRLF 还会改变 `bytes`。在 POSIX 上，文件失去执行权限时可能只有 `executable` 不匹配。错误不会输出文件内容或摘要值。外部提供的回执摘要不匹配时，验证会在比较清单前停止。
 
+若打包时可能改写了多个文件，可运行 `rea-aegis verify ./protected --receipt-sha256 YOUR_RECORDED_SHA256 --summarize-mismatches`。清单一致后，即使发现差异也会继续读取其余文件。错误中的 `file_mismatches.count` 统计有差异的文件数，每个文件只计一次。`field_counts` 按字段计数，同一文件可以计入多项。`examples` 按相对路径排序，列出前 10 个有差异文件的 `path` 和 `mismatched_fields`。若读取失败或结束时发现清单变化，命令会报告该错误，并省略不完整的统计。
+
 ## 试跑内置演示
 
 先按上面的命令安装 v0.1.1。以下命令使用同版本的样例，输出目录 `../demo-protected` 需要尚未创建。

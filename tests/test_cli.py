@@ -1229,6 +1229,44 @@ class CliTests(unittest.TestCase):
         self.assertNotIn("path", error)
         self.assertNotIn("mismatched_fields", error)
 
+    def test_verify_summarizes_changes_across_files_on_request(self):
+        source, output = self.root / "dist", self.root / "copy"
+        (source / "assets").mkdir(parents=True)
+        (source / ".env").touch()
+        names = ["assets/app.css", "assets/app.js", "index.html"]
+        for name in names:
+            (source / name).write_bytes(b"version=1\n")
+        copied = self.cli("harden", source, output, "--omit", ".env")
+        self.assertEqual(copied.returncode, 0, copied.stderr)
+        pin = json.loads(copied.stdout)["receipt_sha256"]
+        args = ("verify", output, "--receipt-sha256", pin)
+        clean = self.cli(*args, "--summarize-mismatches")
+        self.assertEqual(clean.returncode, 0, clean.stderr)
+        self.assertEqual(clean.stdout, self.cli(*args).stdout)
+
+        (output / names[0]).write_bytes(b"version=1\r\n")
+        (output / names[1]).write_bytes(b"version=2\n")
+        (output / names[2]).write_bytes(b"version=1\r\n")
+        result = self.cli(*args, "--summarize-mismatches")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(
+            json.loads(result.stderr),
+            {
+                "ok": False,
+                "error": "Files differing from receipt: 3",
+                "file_mismatches": {
+                    "count": 3,
+                    "field_counts": {"sha256": 3, "bytes": 2},
+                    "examples": [
+                        {"path": names[0], "mismatched_fields": ["sha256", "bytes"]},
+                        {"path": names[1], "mismatched_fields": ["sha256"]},
+                        {"path": names[2], "mismatched_fields": ["sha256", "bytes"]},
+                    ],
+                },
+            },
+        )
+
     def test_missing_receipt_and_invalid_json_have_structured_errors(self):
         self.assertEqual(self.cli("verify", self.root).returncode, 2)
         (self.root / ".rea-aegis.json").write_text("{")

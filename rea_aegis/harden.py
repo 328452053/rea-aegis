@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import stat
+from collections import Counter
 from pathlib import Path, PurePosixPath
 
 from . import __version__
@@ -22,7 +23,7 @@ from .audit import source_map
 
 RECEIPT = ".rea-aegis.json"
 RECEIPT_LIMIT = 4 * 1024 * 1024
-INVENTORY_PATH_LIMIT = 10
+REPORT_PATH_LIMIT = 10
 SHA256_HEX = re.compile(r"[0-9a-fA-F]{64}")
 
 
@@ -79,6 +80,19 @@ class ReceiptFileMismatch(ArtifactError):
 
     def __str__(self) -> str:
         return f"Output file differs from receipt: {self.path}"
+
+
+class ReceiptMismatchSummary(ArtifactError):
+    """File differences found after a full pass over a matching inventory."""
+
+    def __init__(self, count: int, field_counts: dict, examples: list[dict]):
+        super().__init__(count, field_counts, examples)
+        self.count = count
+        self.field_counts = field_counts
+        self.examples = examples
+
+    def __str__(self) -> str:
+        return f"Files differing from receipt: {self.count}"
 
 
 def canonical(value: object) -> bytes:
@@ -290,7 +304,7 @@ def harden(
 def _inventory_changes(actual: set[str], expected: set[str]) -> dict:
     # Keep exact totals but bound the number of paths sent to CI logs.
     return {
-        kind: {"count": len(paths), "paths": sorted(paths)[:INVENTORY_PATH_LIMIT]}
+        kind: {"count": len(paths), "paths": sorted(paths)[:REPORT_PATH_LIMIT]}
         for kind, paths in (
             ("missing", expected - actual),
             ("unexpected", actual - expected),
@@ -299,7 +313,12 @@ def _inventory_changes(actual: set[str], expected: set[str]) -> dict:
     }
 
 
-def verify(root: Path, expected_receipt: str | None = None) -> dict:
+def verify(
+    root: Path,
+    expected_receipt: str | None = None,
+    *,
+    summarize_mismatches: bool = False,
+) -> dict:
     if expected_receipt is not None:
         if not isinstance(expected_receipt, str) or not SHA256_HEX.fullmatch(
             expected_receipt
@@ -362,19 +381,29 @@ def verify(root: Path, expected_receipt: str | None = None) -> dict:
         inventory["directories"] = folders
     if inventory:
         raise ReceiptInventoryMismatch(inventory)
-    for name, facts in expected.items():
+    # Windows does not preserve POSIX executable mode semantics.
+    keys = ("sha256", "bytes") if os.name == "nt" else ("sha256", "bytes", "executable")
+    count = 0
+    field_counts = Counter()
+    examples = []
+    # Use the sorted inventory for samples and keep receipt order by default.
+    for name in names if summarize_mismatches else expected:
+        if name == RECEIPT:
+            continue
         actual = file_digest(root / name)
-        # Windows does not preserve POSIX executable mode semantics.
-        keys = (
-            ("sha256", "bytes")
-            if os.name == "nt"
-            else ("sha256", "bytes", "executable")
-        )
-        mismatched = tuple(key for key in keys if actual[key] != facts[key])
-        if mismatched:
+        mismatched = tuple(key for key in keys if actual[key] != expected[name][key])
+        if not mismatched:
+            continue
+        if not summarize_mismatches:
             raise ReceiptFileMismatch(name, mismatched)
+        count += 1
+        field_counts.update(mismatched)
+        if len(examples) < REPORT_PATH_LIMIT:
+            examples.append({"path": name, "mismatched_fields": mismatched})
     if tree_inventory(root, includes_receipt=True) != (names, actual_directories):
         raise ArtifactError("Output inventory changed during verification")
+    if count:
+        raise ReceiptMismatchSummary(count, dict(field_counts), examples)
     return {
         "ok": True,
         "files": len(expected),
