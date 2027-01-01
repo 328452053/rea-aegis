@@ -280,7 +280,7 @@ import {isNumberObject} from "node:util/types";
 
 const maxRequestBytes = REQUEST_LIMIT;
 
-function checkNumber(_key, value) {
+function checkNumber(value) {
   // JSON.stringify otherwise writes NaN and infinities as null.
   const item = isNumberObject(value) ? +value : value;
   if (typeof item === "number" && !Number.isFinite(item)) {
@@ -291,7 +291,15 @@ function checkNumber(_key, value) {
 
 export async function evaluate(input, token = process.env.REA_AEGIS_TOKEN) {
   if (!token) throw new Error("A short-lived capability token is required");
-  const bodyText = JSON.stringify({nonce: randomBytes(16).toString("hex"), input}, checkNumber);
+  const request = {nonce: randomBytes(16).toString("hex"), input};
+  const bodyText = JSON.stringify(request, function (key, value) {
+    // The replacer sees the value after toJSON. Only the envelope requires input.
+    if (this === request && key === "input" &&
+        ["undefined", "function", "symbol"].includes(typeof value)) {
+      throw new TypeError("Gateway input must serialize to a JSON value");
+    }
+    return checkNumber(value);
+  });
   const requestBytes = Buffer.byteLength(bodyText, "utf8");
   if (requestBytes > maxRequestBytes) {
     const message = `Gateway request is ${requestBytes} bytes (maximum ${maxRequestBytes})`;

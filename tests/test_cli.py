@@ -1664,6 +1664,54 @@ assert.equal(calls, 1);
         self.assertEqual(result.returncode, 0, result.stderr)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js required for the ESM client")
+    def test_gateway_client_rejects_omitted_input_before_fetch(self):
+        exported = self.cli(
+            "gateway-client",
+            "http://127.0.0.1:8765/v1/evaluate",
+            self.root / "client.mjs",
+        )
+        self.assertEqual(exported.returncode, 0, exported.stderr)
+        program = """
+import assert from "node:assert/strict";
+import {evaluate} from "./client.mjs";
+
+let calls = 0;
+globalThis.fetch = async (_, {body}) => {
+  calls++;
+  const request = JSON.parse(body);
+  assert.ok(Object.hasOwn(request, "input"));
+  return Response.json({result: request.input});
+};
+let reads = 0;
+const omitted = {toJSON(key) {
+  assert.equal(key, "input");
+  reads++;
+  return undefined;
+}};
+for (const input of [undefined, Symbol("missing"), () => 1, omitted]) {
+  await assert.rejects(evaluate(input, "fixture"), {
+    name: "TypeError", message: "Gateway input must serialize to a JSON value"
+  });
+}
+assert.equal(reads, 1);
+assert.equal(calls, 0);
+for (const input of [null, false, 0, ""]) {
+  assert.equal(await evaluate(input, "fixture"), input);
+}
+const nested = {input: undefined, items: [undefined]};
+assert.deepEqual(await evaluate(nested, "fixture"), {items: [null]});
+assert.equal(calls, 5);
+"""
+        result = subprocess.run(
+            [shutil.which("node"), "--input-type=module", "-e", program],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js required for the ESM client")
     def test_gateway_client_rejects_nonfinite_numbers_before_fetch(self):
         exported = self.cli(
             "gateway-client",

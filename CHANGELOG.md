@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reject gateway calls locally when JSON serialization would drop the required `input` field. Regenerate the Node client to get a `TypeError` before sending the request. Explicit `null` remains valid.
 - Set `--max-entries` for `harden`, its dry run and `verify`. The default stays at 10,000 files and directories. Errors report where enumeration stopped and the minimum number of entries observed, excluding the generated receipt.
 - Audit Java `.war` and `.ear` deployments with the bounded ZIP reader. Report nested modules as partial coverage so a compressed web application cannot silently pass as a single scanned file.
 - Show how many nonempty `sourcesContent` entries were observed per member and where the first one appears. Text, JSON and SARIF keep a single `embedded-source` finding across inline maps and indexed sections.
