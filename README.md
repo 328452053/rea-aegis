@@ -151,9 +151,11 @@ A [directory junction](https://learn.microsoft.com/en-us/windows/win32/fileio/ha
 
 ### Removing large source maps
 
-On the development branch, `harden --remove-source-maps` parses up to 2 MiB per map by default. A [webpack source map](https://webpack.js.org/configuration/devtool/) can exceed that size when it includes the original sources. If a map is too large, the command exits with code 2. The JSON error on stderr gives its relative `path`, its size in `map_bytes` and the current `max_map_bytes`.
+On the development branch, `harden --remove-source-maps` parses up to 2 MiB per map by default. A [webpack source map](https://webpack.js.org/configuration/devtool/) can exceed that size when it includes the original sources. Both preview and copy check the inventory for oversized candidates before hashing any files. Files explicitly selected with `--omit` skip map classification.
 
-For example, to allow up to 4 MiB per map, run `rea-aegis harden dist protected --remove-source-maps --max-map-bytes 4194304`. Parsing JSON can take more memory than the file size. This option requires `--remove-source-maps` and leaves `audit` limits unchanged. Hardening still reads each file in full to compute its digest. Files explicitly selected with `--omit` skip map classification.
+If any candidate exceeds the limit, the command exits with code 2. The JSON error on stderr gives the first oversized file's relative `path`, its size in `map_bytes` and the current `max_map_bytes`. Check `oversized_maps.count` for the total, `oversized_maps.largest` for the largest file's path and byte count, and `oversized_maps.examples` for up to ten entries in path order. These sizes come from the inventory. Each candidate's size is checked again after hashing.
+
+For example, to allow up to 4 MiB per map, run `rea-aegis harden dist protected --remove-source-maps --max-map-bytes 4194304`. Parsing JSON can take more memory than the file size. This option requires `--remove-source-maps` and leaves `audit` limits unchanged. A successful run still reads every input file in full for its digest.
 
 ### Diagnosing a verification failure
 

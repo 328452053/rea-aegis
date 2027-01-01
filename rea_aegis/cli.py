@@ -279,6 +279,8 @@ def main(argv: list[str] | None = None) -> int:
             details.update(
                 path=error.path, map_bytes=error.size, max_map_bytes=error.limit
             )
+            if error.summary is not None:
+                details["oversized_maps"] = error.summary
         elif isinstance(error, ReceiptFileMismatch):
             details["path"] = error.path
             details["mismatched_fields"] = error.mismatched_fields

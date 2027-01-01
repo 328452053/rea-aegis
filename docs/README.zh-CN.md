@@ -45,9 +45,11 @@ rea-aegis verify ./protected --receipt-sha256 从可信外部位置记录的摘�
 
 运行 `harden --remove-source-maps` 或加上 `--dry-run` 时，可在标准错误流的 JSON 中查看相对路径 `path`、行号 `json_location.line` 和列号 `json_location.column`。
 
-在开发分支中，`harden --remove-source-maps` 对单个映射文件的默认解析上限为 2 MiB。[webpack 生成的映射](https://webpack.js.org/configuration/devtool/)包含原始源码时可能超过这个上限。命令会在创建副本前返回 2，标准错误流中的 JSON 会给出相对路径 `path`、文件字节数 `map_bytes` 和当前上限 `max_map_bytes`。
+在开发分支中，`harden --remove-source-maps` 对单个映射文件的默认解析上限为 2 MiB。[webpack 生成的映射](https://webpack.js.org/configuration/devtool/)包含原始源码时可能超过这个上限。预览和复制都会在计算文件摘要前，先按目录清单检查待识别的映射文件。用 `--omit` 明确排除的文件不参与这项检查。
 
-例如，运行 `rea-aegis harden dist protected --remove-source-maps --max-map-bytes 4194304` 可把单个映射的上限调到 4 MiB。解析 JSON 需要的内存可能超过文件大小，请根据构建机器的可用内存选择上限。此选项必须与 `--remove-source-maps` 一起使用，不改变 `audit` 的限制。计算摘要时仍会分块读取整个文件。用 `--omit` 明确指定的文件会跳过映射识别。
+如果发现超限文件，命令返回 2。标准错误流中的 JSON 给出首个超限文件的相对路径 `path`、字节数 `map_bytes` 和当前上限 `max_map_bytes`。`oversized_maps.count` 是超限文件总数，`oversized_maps.largest` 给出最大文件的路径和字节数，`oversized_maps.examples` 按路径顺序列出最多 10 项。检查通过后，程序还会按计算摘要时读到的实际大小再次检查。
+
+例如，运行 `rea-aegis harden dist protected --remove-source-maps --max-map-bytes 4194304` 可把单个映射的上限调到 4 MiB。解析 JSON 需要的内存可能超过文件大小，请根据构建机器的可用内存选择上限。此选项必须与 `--remove-source-maps` 一起使用，不改变 `audit` 的限制。成功运行时仍会完整读取每个输入文件来计算摘要。
 
 假设 `dist` 中有 `.env` 和 `config/local.json` 两个文件。在开发分支运行 `rea-aegis harden dist protected --omit .env --omit config --omit debug.pdb` 时，命令会在创建副本前以退出码 2 停止。标准错误流中的 JSON 会把 `config` 列在 `invalid_omissions.directories` 下，把 `debug.pdb` 列在 `invalid_omissions.missing` 下。两个列表分别去重并排序。要排除现有的两个文件，请使用 `--omit .env --omit config/local.json`。
 

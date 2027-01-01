@@ -54,13 +54,16 @@ class SourceMapSyntaxError(ArtifactError):
 class SourceMapTooLarge(ArtifactError):
     """A candidate for automatic removal exceeds the parsing budget."""
 
-    def __init__(self, path: str, size: int, limit: int):
+    def __init__(
+        self, path: str, size: int, limit: int, *, summary: dict | None = None
+    ):
         super().__init__(
             f"Cannot classify {path} ({size} bytes) with --max-map-bytes {limit}"
         )
         self.path = path
         self.size = size
         self.limit = limit
+        self.summary = summary
 
 
 class ReceiptInventoryMismatch(ArtifactError):
@@ -161,7 +164,11 @@ def file_digest(path: Path, destination: Path | None = None) -> dict:
 
 
 def tree_inventory(
-    root: Path, *, max_entries: int | None = None, includes_receipt: bool = False
+    root: Path,
+    *,
+    max_entries: int | None = None,
+    includes_receipt: bool = False,
+    map_sizes: dict[str, int] | None = None,
 ) -> tuple[list[str], list[str]]:
     paths, directories = [], []
     # Only inventory here; byte hashing/copying is streamed separately.
@@ -182,6 +189,8 @@ def tree_inventory(
                     f"Hardening/verification refuses {item.kind}: {item.path}"
                 )
             paths.append(safe_relative(item.path))
+            if map_sizes is not None and item.path.lower().endswith(".map"):
+                map_sizes[item.path] = item.size
     except TreeEntryLimitError as error:
         if not includes_receipt:
             raise
@@ -193,7 +202,29 @@ def tree_inventory(
     return sorted(paths), sorted(directories)
 
 
+def _check_map_sizes(sizes: dict[str, int], limit: int) -> None:
+    oversized = sorted(name for name, size in sizes.items() if size > limit)
+    if not oversized:
+        return
+
+    def example(name: str) -> dict:
+        return {"path": name, "map_bytes": sizes[name]}
+
+    first = oversized[0]
+    raise SourceMapTooLarge(
+        first,
+        sizes[first],
+        limit,
+        summary={
+            "count": len(oversized),
+            "largest": example(max(oversized, key=sizes.__getitem__)),
+            "examples": [example(name) for name in oversized[:REPORT_PATH_LIMIT]],
+        },
+    )
+
+
 def _check_source_map(path: Path, name: str, facts: dict, limit: int) -> None:
+    # A file may have grown since inventory. Check its hashed size again.
     size = facts["bytes"]
     if size > limit:
         raise SourceMapTooLarge(name, size, limit)
@@ -277,7 +308,10 @@ def harden(
         resolved_source
     ) or resolved_source.is_relative_to(resolved_output):
         raise ArtifactError("Input and output must be disjoint directories")
-    names, directories = tree_inventory(source, max_entries=max_entries)
+    map_sizes = {}
+    names, directories = tree_inventory(
+        source, max_entries=max_entries, map_sizes=map_sizes if remove_maps else None
+    )
     if RECEIPT in names or RECEIPT in directories or _receipt_path_occupied(source):
         raise ArtifactError(
             f"Input already uses the reserved receipt path {RECEIPT}. "
@@ -291,11 +325,14 @@ def harden(
             missing=tuple(sorted(unmatched - directory_paths)),
             directories=tuple(sorted(directory_paths)),
         )
+    for name in omitted:
+        map_sizes.pop(name, None)
+    _check_map_sizes(map_sizes, max_map_bytes)
     removed, kept, before = [], [], {}
     for name in names:
         path = source / name
         facts = file_digest(path)
-        is_map = remove_maps and name.lower().endswith(".map") and name not in omitted
+        is_map = name in map_sizes
         if is_map:
             _check_source_map(path, name, facts, max_map_bytes)
         before[name] = facts
