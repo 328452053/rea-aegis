@@ -156,12 +156,21 @@ class AuditTests(unittest.TestCase):
                 for r in report["findings"]
                 if "source_pointer" in r
             },
-            {"credential-candidate": "/sourcesContent/1"},
+            {
+                "embedded-source": "/sourcesContent/0",
+                "credential-candidate": "/sourcesContent/1",
+            },
         )
+        embedded = next(r for r in report["findings"] if r["rule"] == "embedded-source")
+        self.assertEqual(embedded["embedded_source_count"], 5)
         limited = audit(path, Limits(total_bytes=len(first)))
         self.assertEqual(exit_status(limited, "critical"), 2)
         self.assertEqual(limited["severity_counts"]["critical"], 0)
         self.assertEqual(limited["severity_counts"]["high"], 1)
+        observed = next(
+            r for r in limited["findings"] if r["rule"] == "embedded-source"
+        )
+        self.assertEqual(observed["embedded_source_count"], 1)
 
     def test_inline_sources_are_checked_separately_from_each_other_and_metadata(self):
         path = self.root / "bundle.js"
@@ -281,6 +290,12 @@ class AuditTests(unittest.TestCase):
         path.write_bytes(json.dumps(data).encode())
         report = audit(path)
         self.assertEqual(exit_status(report, "high"), 2)
+        embedded = next(r for r in report["findings"] if r["rule"] == "embedded-source")
+        self.assertEqual(embedded["embedded_source_count"], 2)
+        self.assertEqual(
+            embedded["source_pointer"],
+            "/sections/1/map/sections/0/map/sourcesContent/1",
+        )
         candidates = [
             r for r in report["findings"] if r["rule"] == "credential-candidate"
         ]

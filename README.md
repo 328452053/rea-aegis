@@ -215,6 +215,10 @@ If you export a bundle with `Get-Content -Raw -Encoding UTF8 dist/main.js | Out-
 
 On the development branch, `rea-aegis audit dist/main.js --format json` recognizes inline maps followed by webpack's escaped `sourceURL=webpack-internal:///` footer. With [`eval-source-map`](https://webpack.js.org/configuration/devtool/), check for `embedded-source` to see whether a map contains original source text. A map without source text can still trigger `source-map`. The audit reads the bundle without running it. To remove an inline map, change the build settings and rebuild. `harden --remove-source-maps` only removes separate map files.
 
+One `embedded-source` finding can cover many modules. For example, if two inline maps in one bundle contain `[null, "a"]` and `["b", "a", ""]` in [`sourcesContent`](https://tc39.es/ecma426/#sec-source-map-format), the finding reports `embedded_source_count: 3`. Each nonempty string counts once per occurrence, including duplicates. The `byte_offset` points to the first contributing directive and `source_pointer` gives `/sourcesContent/1` within that map.
+
+Separate `.map` files use the same count and pointer without a directive offset. The count includes embedded sections of indexed maps. On a partial scan it covers only the entries observed. Text shows the count and first pointer. SARIF uses `properties.embeddedSourceCount` and `properties.sourcePointer`.
+
 With [`inline-source-map`](https://webpack.js.org/configuration/devtool/), a comment removed by minification can survive in the map's `sourcesContent`. The development branch checks each embedded source for private-key markers and credential candidates. For example, `rea-aegis audit dist/main.js --fail-on critical` exits with code 1 on a complete scan if a private-key header appears only in the encoded source.
 
 Each of these rules reports at most once per member. A direct byte match takes priority, followed by a UTF-16 match. For a match found only in an inline map, the offset points to the start of the map's `# sourceMappingURL` or `@ sourceMappingURL` directive.

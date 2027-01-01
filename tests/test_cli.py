@@ -345,6 +345,69 @@ class CliTests(unittest.TestCase):
                 self.assertNotIn("originalMarker", result.stdout)
                 self.assertNotIn(payload, result.stdout)
 
+    def test_embedded_source_counts_and_first_locations_in_all_reports(self):
+        leaf = {
+            "version": 3,
+            "mappings": "",
+            "sources": ["skip.ts", "empty.ts", "hidden.ts"],
+            "sourcesContent": [None, "", "originalMarker"],
+        }
+        section = {"offset": {"line": 0, "column": 0}, "map": leaf}
+        indexed = {"version": 3, "sections": [section]}
+        (self.root / "site.map").write_bytes(json.dumps(indexed).encode())
+
+        def inline(data):
+            payload = base64.b64encode(json.dumps(data).encode())
+            return (
+                b"//# sourceMappingURL=data:application/json;base64," + payload + b"\n"
+            )
+
+        prefix = inline({"version": 3, "mappings": ""})
+        (self.root / "app.js").write_bytes(prefix + inline(indexed) + inline(leaf))
+        pointer = "/sections/0/map/sourcesContent/2"
+        for fmt in ("text", "json", "sarif"):
+            with self.subTest(fmt=fmt):
+                result = self.cli("audit", self.root, "--format", fmt)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                for value in ("hidden.ts", "originalMarker"):
+                    self.assertNotIn(value, result.stdout + result.stderr)
+                if fmt == "text":
+                    self.assertIn("1 nonempty sourcesContent entry", result.stdout)
+                    self.assertIn("2 nonempty sourcesContent entries", result.stdout)
+                    self.assertEqual(result.stdout.count(pointer), 2)
+                    self.assertIn(f"(byte {len(prefix) + 2})", result.stdout)
+                elif fmt == "json":
+                    report = json.loads(result.stdout)
+                    self.assertEqual(report["severity_counts"]["high"], 2)
+                    rows = {
+                        r["path"]: r
+                        for r in report["findings"]
+                        if r["rule"] == "embedded-source"
+                    }
+                    self.assertEqual(rows["site.map"]["embedded_source_count"], 1)
+                    self.assertNotIn("byte_offset", rows["site.map"])
+                    self.assertEqual(rows["app.js"]["embedded_source_count"], 2)
+                    self.assertEqual(rows["app.js"]["byte_offset"], len(prefix) + 2)
+                    for row in rows.values():
+                        self.assertEqual(row["source_pointer"], pointer)
+                else:
+                    run = json.loads(result.stdout)["runs"][0]
+                    rows = [
+                        r for r in run["results"] if r["ruleId"] == "embedded-source"
+                    ]
+                    self.assertCountEqual(
+                        [r["properties"]["embeddedSourceCount"] for r in rows], [1, 2]
+                    )
+                    for row in rows:
+                        self.assertEqual(row["properties"]["sourcePointer"], pointer)
+                        location = row["locations"][0]["physicalLocation"]
+                        if location["artifactLocation"]["uri"] == "app.js":
+                            self.assertEqual(
+                                location["region"]["byteOffset"], len(prefix) + 2
+                            )
+                        else:
+                            self.assertNotIn("region", location)
+
     def test_sensitive_markers_only_in_inline_sources_reach_the_ci_threshold(self):
         path = self.root / "app.js"
         header = "-----BEGIN PRIVATE KEY-----"
