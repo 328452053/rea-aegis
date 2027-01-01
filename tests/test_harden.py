@@ -239,6 +239,43 @@ class HardenTests(unittest.TestCase):
         receipt = json.loads((self.output / RECEIPT).read_bytes())
         self.assertEqual(receipt["removed"][0]["reason"], "explicit-omit")
 
+    def test_map_budget_rejects_before_hashing_even_earlier_files(self):
+        for preview in (True, False):
+            with (
+                self.subTest(preview=preview),
+                patch("rea_aegis.harden.file_digest", wraps=file_digest) as digest,
+                patch("rea_aegis.harden.source_map") as parse,
+            ):
+                with self.assertRaisesRegex(ArtifactError, "--max-map-bytes"):
+                    harden(
+                        self.source,
+                        self.output,
+                        remove_maps=True,
+                        max_map_bytes=1,
+                        dry_run=preview,
+                    )
+                digest.assert_not_called()
+                parse.assert_not_called()
+                self.assertFalse(self.output.exists())
+
+    def test_map_budget_is_rechecked_if_a_map_grows_after_inventory(self):
+        path = self.source / "main.js.map"
+        size = path.stat().st_size
+
+        def grow_before_digest(item, destination=None):
+            if item == path:
+                item.write_bytes(item.read_bytes() + b" ")
+            return file_digest(item, destination)
+
+        with (
+            patch("rea_aegis.harden.file_digest", side_effect=grow_before_digest),
+            patch("rea_aegis.harden.source_map") as parse,
+        ):
+            with self.assertRaisesRegex(ArtifactError, "--max-map-bytes"):
+                harden(self.source, self.output, remove_maps=True, max_map_bytes=size)
+            parse.assert_not_called()
+            self.assertFalse(self.output.exists())
+
     def test_map_budget_does_not_determine_read_allocation_or_receipt(self):
         first = self.harden()
         second = harden(

@@ -1420,6 +1420,43 @@ class CliTests(unittest.TestCase):
         checked = self.cli("verify", output, "--receipt-sha256", pin)
         self.assertEqual(checked.returncode, 0, checked.stderr)
 
+    def test_map_budget_reports_all_overages_before_parsing_or_copying(self):
+        source, output = self.root / "dist", self.root / "copy"
+        (source / "assets").mkdir(parents=True)
+        base = b'{"version":3,"mappings":"","sourcesContent":["privateMarker"]}'
+        (source / "exact.map").write_bytes(base)
+        (source / "omit.map").write_bytes(base + b" " * 100)
+        (source / "other.bin").write_bytes(b"x" * 2048)
+        expected = []
+        for index in range(12):
+            name = f"assets/app{index:02}.MAP"
+            body = base + b" " * (index + 1)
+            (source / name).write_bytes(body)
+            expected.append({"path": name, "map_bytes": len(body)})
+
+        args = ("harden", source, output, "--remove-source-maps", "--omit", "omit.map")
+        for options in (("--dry-run",), ()):
+            with self.subTest(options=options):
+                result = self.cli(*args, "--max-map-bytes", len(base), *options)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertNotIn("privateMarker", result.stderr)
+                error = json.loads(result.stderr)
+                self.assertEqual(error["path"], expected[0]["path"])
+                self.assertEqual(error["map_bytes"], expected[0]["map_bytes"])
+                self.assertEqual(error["max_map_bytes"], len(base))
+                self.assertEqual(
+                    error["oversized_maps"],
+                    {"count": 12, "largest": expected[-1], "examples": expected[:10]},
+                )
+                self.assertFalse(output.exists())
+
+        limit = error["oversized_maps"]["largest"]["map_bytes"]
+        result = self.cli(*args, "--max-map-bytes", limit)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["removed_files"], 14)
+        self.assertEqual((output / "other.bin").read_bytes(), b"x" * 2048)
+
     def test_map_budget_requires_map_removal_and_cannot_admit_invalid_maps(self):
         source, output = self.root / "dist", self.root / "copy"
         source.mkdir()
